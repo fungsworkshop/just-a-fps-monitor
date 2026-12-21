@@ -1,6 +1,6 @@
 # Just a FPS monitor
 
-An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware telemetry monitor written in **C++20** (pure Win32 API + GDI + Common Controls v6) — **104–208 KB single `.exe`**, **~2–10 MB RAM**.
+An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware telemetry monitor written in **C++20** (pure Win32 API + GDI + Common Controls v6) — **99–205 KB single `.exe`**, **~2–10 MB RAM**.
 
 ## Download
 
@@ -13,7 +13,7 @@ Built natively in C++20 directly on standard Windows APIs with zero C++ STL runt
 
 | Metric | Just a FPS monitor | Afterburner + RTSS |
 |---|---|---|
-| **Binary / Install Size** | **104 KB** *(MinGW)* – **208 KB** *(MSVC `/MT`)*, single `.exe` | ~50 – 100 MB installed *(two apps)* |
+| **Binary / Install Size** | **99 KB** *(MinGW)* – **205 KB** *(MSVC `/MT`)*, single `.exe` | ~50 – 100 MB installed *(two apps)* |
 | **Typical RAM Usage** | **~2 – 10 MB** *(~2 MB FPS-only; scales with active sensors)* | ~20 – 50 MB *(combined)* |
 | **Running Processes** | **1** *(EcoQoS E-cores, low memory priority, 8 KB FPS ring)* | **2** *(Afterburner + RTSS hook server)* |
 | **Dependencies & Install** | **0** external deps *(7 built-in Windows DLLs, 100% portable)* | Installer + VC++ runtime + plugins |
@@ -33,7 +33,7 @@ Built natively in C++20 directly on standard Windows APIs with zero C++ STL runt
   - Redraws only when a visible number actually changes, caches its rounded backdrop and fonts, uses a 100% stack-allocated layout and 20-entry draw buffer with zero per-frame heap allocations, and frees its drawing surfaces the moment you hide it — delivering crisp, distraction-free stats that never block mouse clicks, never jitter in width, and leave your frame rate untouched.
 
 - **Portable Single-File App & Quiet System Tray**
-  - Runs directly from a single **104 KB** `.exe` with a clean Windows 11 Options window, optional **Start Minimized** and **Run at Windows Startup**, and automatic settings persistence.
+  - Runs directly from a single **99 KB** `.exe` with a clean Windows 11 Options window, optional **Start Minimized** and **Run at Windows Startup**, and automatic settings persistence.
   - No installer, no background updater, no internet traffic, and tray tooltip updates are throttled to every **2,500 ms** — drop it in any folder, configure it once in seconds, and delete the `.exe` anytime to leave zero clutter behind.
 
 ## Building

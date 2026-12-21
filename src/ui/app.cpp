@@ -40,15 +40,15 @@ struct TipKey {
 };
 
 struct WorkerShared {
-    SRWLOCK            metrics_lock = SRWLOCK_INIT;
-    MetricsSnapshot    metrics;
-    SmallWStr<128>     gpu_name{L"Detecting..."};
-    std::atomic<uint32_t> refresh_ms{500};
-    std::atomic<bool>  overlay_active{true};
-    std::atomic<bool>  need_fps{true};
-    std::atomic<bool>  need_fps_1pct_low{false};
-    std::atomic<bool>  need_cpu_temp{true};
-    std::atomic<bool>  need_gpu{true};
+    SRWLOCK               metrics_lock = SRWLOCK_INIT;
+    MetricsSnapshot       metrics{};
+    SmallWStr<128>        gpu_name{};
+    std::atomic<uint32_t> refresh_ms{0};
+    std::atomic<bool>     overlay_active{false};
+    std::atomic<bool>     need_fps{false};
+    std::atomic<bool>     need_fps_1pct_low{false};
+    std::atomic<bool>     need_cpu_temp{false};
+    std::atomic<bool>     need_gpu{false};
 
     SRWLOCK            wake_lock = SRWLOCK_INIT;
     CONDITION_VARIABLE wake_cv   = CONDITION_VARIABLE_INIT;
@@ -68,21 +68,22 @@ struct WorkerShared {
 
 struct UiState {
     UINT                   taskbar_created_msg = 0;
-    AppConfig              cfg;
-    SmallWStr<128>         status_note;
-    SmallWStr<256>         last_status_text;
-    std::optional<TipKey>  last_tip_key;
+    AppConfig              cfg{};
+    SmallWStr<128>         status_note{};
+    SmallWStr<256>         last_status_text{};
+    std::optional<TipKey>  last_tip_key{};
     uint64_t               last_tip_ms         = 0;
     bool                   has_controls        = false;
-    OptionsControls        controls;
-    HeapBox<OverlayWindow> overlay;
-    HeapBox<TrayIcon>      tray;
-    WorkerShared           worker;
+    OptionsControls        controls{};
+    HeapBox<OverlayWindow> overlay{};
+    HeapBox<TrayIcon>      tray{};
+    WorkerShared           worker{};
 };
 
-UiState& ui() {
-    static UiState s;
-    return s;
+UiState g_ui;
+
+inline UiState& ui() {
+    return g_ui;
 }
 
 std::pair<MetricsSnapshot, SmallWStr<128>> read_latest_metrics() {
@@ -685,6 +686,7 @@ void focus_existing_instance() {
 void run_app(bool start_minimized_arg, bool fps_perm_granted) {
     AppConfig cfg = AppConfig::load();
     ui().cfg = cfg;
+    ui().worker.gpu_name.assign(L"Detecting...");
     if (fps_perm_granted) {
         ui().status_note.assign(L"Permission saved (no Admin prompt after next sign-in)");
     }

@@ -30,7 +30,7 @@ if(WIN32)
         target_compile_options(just-a-fps-monitor PRIVATE /W4 /O1 /GL /utf-8 /EHs-c- /GR- /Zc:threadSafeInit-)
         target_link_options(just-a-fps-monitor PRIVATE /LTCG /OPT:REF /OPT:ICF /MANIFEST:NO)
     else()
-        target_compile_options(just-a-fps-monitor PRIVATE -Wall -Wextra -Os -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffunction-sections -fdata-sections -municode)
+        target_compile_options(just-a-fps-monitor PRIVATE -Wall -Wextra -Os -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-ident -fmerge-all-constants -ffunction-sections -fdata-sections -municode)
         target_link_options(just-a-fps-monitor PRIVATE -municode -mwindows -s -Wl,--gc-sections -static-libgcc)
     endif()
 

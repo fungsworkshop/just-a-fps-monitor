@@ -19,13 +19,13 @@ if not errorlevel 1 (
     windres -I resources -I src -i resources\app.rc -o build\app_rc.o -O coff
     if errorlevel 1 goto :fail
     for %%F in (main config metrics win_util hwinfo_shm fps_monitor sys_monitor gpu_monitor) do (
-        g++ -std=c++20 -Os -Wall -Wextra -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffunction-sections -fdata-sections ^
+        g++ -std=c++20 -Os -Wall -Wextra -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-ident -fmerge-all-constants -ffunction-sections -fdata-sections ^
             -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_WIN32_WINNT=0x0A00 ^
             -c src\%%F.cpp -o build\%%F.o
         if errorlevel 1 goto :fail
     )
     for %%F in (overlay tray options app) do (
-        g++ -std=c++20 -Os -Wall -Wextra -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffunction-sections -fdata-sections ^
+        g++ -std=c++20 -Os -Wall -Wextra -fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-ident -fmerge-all-constants -ffunction-sections -fdata-sections ^
             -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_WIN32_WINNT=0x0A00 ^
             -c src\ui\%%F.cpp -o build\ui\%%F.o
         if errorlevel 1 goto :fail

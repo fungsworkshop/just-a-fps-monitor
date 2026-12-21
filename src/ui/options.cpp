@@ -158,81 +158,86 @@ OptionsControls OptionsControls::build(
         return hctrl;
     };
 
-    auto make_chk = [&](const wchar_t* text, int32_t x, int32_t y, int32_t w, WORD id) -> HWND {
-        return make_ctrl(L"BUTTON", text, BS_AUTOCHECKBOX | WS_TABSTOP, x, y, w, 20, id, c.font_ui);
+    struct ChkSpec { const wchar_t* text; int16_t x, y, w; WORD id; HWND OptionsControls::* slot; };
+    static constexpr ChkSpec kChecks[] = {
+        // Card 1: Monitored Metrics (y=44..188)
+        {L"Real-Time Game FPS",          32,  70, 196, ID_CHK_FPS,            &OptionsControls::chk_fps},
+        {L"1% Low FPS",                  32,  92, 196, ID_CHK_FPS_1PCT_LOW,   &OptionsControls::chk_fps_1pct_low},
+        {L"Frame Time (ms)",             32, 114, 196, ID_CHK_FRAMETIME,      &OptionsControls::chk_frametime},
+        {L"CPU Usage (%)",               32, 136, 196, ID_CHK_CPU_USAGE,      &OptionsControls::chk_cpu_usage},
+        {L"CPU Temp (\u00B0C)",          32, 158, 196, ID_CHK_CPU_TEMP,       &OptionsControls::chk_cpu_temp},
+        {L"GPU Usage (%)",              246,  70, 190, ID_CHK_GPU_USAGE,      &OptionsControls::chk_gpu_usage},
+        {L"GPU VRAM (GB / GB)",         246,  92, 190, ID_CHK_GPU_VRAM,       &OptionsControls::chk_gpu_vram},
+        {L"GPU Temp (\u00B0C)",         246, 114, 190, ID_CHK_GPU_TEMP,       &OptionsControls::chk_gpu_temp},
+        {L"System RAM (GB / GB)",       246, 136, 190, ID_CHK_SYS_RAM,        &OptionsControls::chk_sys_ram},
+        // Card 2: Overlay & Appearance
+        {L"Show Overlay (Ctrl+Shift+O)", 32, 224, 204, ID_CHK_OVERLAY_VIS,    &OptionsControls::chk_overlay_vis},
+        // Card 3: Position
+        {L"Unlock Position (Drag)",      32, 398, 196, ID_CHK_OVERLAY_UNLOCK, &OptionsControls::chk_overlay_unlock},
+        // Card 4: System & Status
+        {L"Start Minimized to Tray",     32, 498, 198, ID_CHK_START_MIN,      &OptionsControls::chk_start_min},
+        {L"Run at Windows Startup",     246, 498, 190, ID_CHK_RUN_STARTUP,    &OptionsControls::chk_run_startup},
     };
+    for (const auto& ch : kChecks) {
+        c.*(ch.slot) = make_ctrl(L"BUTTON", ch.text, BS_AUTOCHECKBOX | WS_TABSTOP,
+                                 ch.x, ch.y, ch.w, 20, ch.id, c.font_ui);
+    }
 
-    // Card 1: Monitored Metrics (y=44..188)
-    c.chk_fps          = make_chk(L"Real-Time Game FPS",   32,  70, 196, ID_CHK_FPS);
-    c.chk_fps_1pct_low = make_chk(L"1% Low FPS",           32,  92, 196, ID_CHK_FPS_1PCT_LOW);
-    c.chk_frametime    = make_chk(L"Frame Time (ms)",      32, 114, 196, ID_CHK_FRAMETIME);
-    c.chk_cpu_usage    = make_chk(L"CPU Usage (%)",        32, 136, 196, ID_CHK_CPU_USAGE);
-    c.chk_cpu_temp     = make_chk(L"CPU Temp (\u00B0C)",   32, 158, 196, ID_CHK_CPU_TEMP);
+    struct LblSpec { const wchar_t* text; int16_t x, y, w; };
+    static constexpr LblSpec kLabels[] = {
+        {L"Refresh",     246, 227, 52},
+        {L"Zoom",         32, 261, 70},
+        {L"x",           420, 261, 16},
+        {L"BG Opacity",   32, 295, 70},
+        {L"%",           420, 295, 16},
+        {L"Monitor",      32, 365, 58},
+        {L"Anchor",      246, 401, 52},
+        {L"Pos X",        32, 434, 46},
+        {L"Pos Y",       246, 434, 46},
+    };
+    for (const auto& lb : kLabels) {
+        make_ctrl(L"STATIC", lb.text, 0, lb.x, lb.y, lb.w, 20, 0, c.font_ui);
+    }
 
-    c.chk_gpu_usage    = make_chk(L"GPU Usage (%)",       246,  70, 190, ID_CHK_GPU_USAGE);
-    c.chk_gpu_vram     = make_chk(L"GPU VRAM (GB / GB)",  246,  92, 190, ID_CHK_GPU_VRAM);
-    c.chk_gpu_temp     = make_chk(L"GPU Temp (\u00B0C)",  246, 114, 190, ID_CHK_GPU_TEMP);
-    c.chk_sys_ram      = make_chk(L"System RAM (GB / GB)",246, 136, 190, ID_CHK_SYS_RAM);
+    struct BtnSpec { const wchar_t* text; int16_t x, y, w, h; WORD id; bool bold; };
+    static constexpr BtnSpec kButtons[] = {
+        {L"-",                106, 257,  26, 24, ID_BTN_ZOOM_DEC,    true},
+        {L"+",                340, 257,  26, 24, ID_BTN_ZOOM_INC,    true},
+        {L"-",                106, 291,  26, 24, ID_BTN_OPACITY_DEC, true},
+        {L"+",                340, 291,  26, 24, ID_BTN_OPACITY_INC, true},
+        {L"-20",               84, 430,  38, 24, ID_BTN_X_DEC,       false},
+        {L"+20",              180, 430,  38, 24, ID_BTN_X_INC,       false},
+        {L"-20",              302, 430,  38, 24, ID_BTN_Y_DEC,       false},
+        {L"+20",              398, 430,  38, 24, ID_BTN_Y_INC,       false},
+        {L"Minimize to Tray",  18, 614, 208, 30, ID_BTN_TRAY,        true},
+        {L"Exit",             242, 614, 208, 30, ID_BTN_EXIT,        false},
+    };
+    for (const auto& b : kButtons) {
+        make_ctrl(L"BUTTON", b.text, BS_PUSHBUTTON | WS_TABSTOP,
+                  b.x, b.y, b.w, b.h, b.id, b.bold ? c.font_bold : c.font_ui);
+    }
 
-    // Card 2: Overlay & Appearance (y=196..328)
-    c.chk_overlay_vis = make_chk(L"Show Overlay (Ctrl+Shift+O)", 32, 224, 204, ID_CHK_OVERLAY_VIS);
+    constexpr DWORD kComboStyle = CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL;
+    c.cmb_refresh = make_ctrl(L"COMBOBOX", L"", kComboStyle, 302, 223, 134, 140, ID_CMB_REFRESH, c.font_ui);
+    c.cmb_monitor = make_ctrl(L"COMBOBOX", L"", kComboStyle,  96, 361, 340, 180, ID_CMB_MONITOR, c.font_ui);
+    c.cmb_corner  = make_ctrl(L"COMBOBOX", L"", kComboStyle, 302, 397, 134, 140, ID_CMB_CORNER,  c.font_ui);
 
-    make_ctrl(L"STATIC", L"Refresh", 0, 246, 227, 52, 20, 0, c.font_ui);
-    c.cmb_refresh = make_ctrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL,
-                              302, 223, 134, 140, ID_CMB_REFRESH, c.font_ui);
-
-    // Zoom row
-    make_ctrl(L"STATIC", L"Zoom", 0, 32, 261, 70, 20, 0, c.font_ui);
-    make_ctrl(L"BUTTON", L"-", BS_PUSHBUTTON | WS_TABSTOP, 106, 257, 26, 24, ID_BTN_ZOOM_DEC, c.font_bold);
-    c.trk_zoom = make_ctrl(L"msctls_trackbar32", L"", TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP,
-                           136, 255, 200, 28, ID_TRK_ZOOM, c.font_ui);
+    constexpr DWORD kTrackStyle = TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP;
+    c.trk_zoom = make_ctrl(L"msctls_trackbar32", L"", kTrackStyle, 136, 255, 200, 28, ID_TRK_ZOOM, c.font_ui);
     SendMessageW(c.trk_zoom, TBM_SETRANGEMIN, FALSE, ZOOM_MIN_PCT / 10);
     SendMessageW(c.trk_zoom, TBM_SETRANGEMAX, TRUE,  ZOOM_MAX_PCT / 10);
     SendMessageW(c.trk_zoom, TBM_SETTICFREQ,  5, 0);
-    make_ctrl(L"BUTTON", L"+", BS_PUSHBUTTON | WS_TABSTOP, 340, 257, 26, 24, ID_BTN_ZOOM_INC, c.font_bold);
-    c.edt_zoom = make_ctrl(L"EDIT", L"1.0", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_CENTER,
-                           372, 258, 44, 22, ID_EDT_ZOOM, c.font_ui);
-    make_ctrl(L"STATIC", L"x", 0, 420, 261, 16, 20, 0, c.font_ui);
 
-    // BG Opacity row (aligned identically with Zoom)
-    make_ctrl(L"STATIC", L"BG Opacity", 0, 32, 295, 70, 20, 0, c.font_ui);
-    make_ctrl(L"BUTTON", L"-", BS_PUSHBUTTON | WS_TABSTOP, 106, 291, 26, 24, ID_BTN_OPACITY_DEC, c.font_bold);
-    c.trk_bg_opacity = make_ctrl(L"msctls_trackbar32", L"", TBS_HORZ | TBS_AUTOTICKS | WS_TABSTOP,
-                                 136, 289, 200, 28, ID_TRK_BG_OPACITY, c.font_ui);
+    c.trk_bg_opacity = make_ctrl(L"msctls_trackbar32", L"", kTrackStyle, 136, 289, 200, 28, ID_TRK_BG_OPACITY, c.font_ui);
     SendMessageW(c.trk_bg_opacity, TBM_SETRANGEMIN, FALSE, 0);
     SendMessageW(c.trk_bg_opacity, TBM_SETRANGEMAX, TRUE,  100);
     SendMessageW(c.trk_bg_opacity, TBM_SETTICFREQ,  10, 0);
-    make_ctrl(L"BUTTON", L"+", BS_PUSHBUTTON | WS_TABSTOP, 340, 291, 26, 24, ID_BTN_OPACITY_INC, c.font_bold);
-    c.edt_bg_opacity = make_ctrl(L"EDIT", L"75", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_CENTER,
-                                 372, 292, 44, 22, ID_EDT_BG_OPACITY, c.font_ui);
-    make_ctrl(L"STATIC", L"%", 0, 420, 295, 16, 20, 0, c.font_ui);
 
-    // Card 3: Position (y=336..464)
-    make_ctrl(L"STATIC", L"Monitor", 0, 32, 365, 58, 20, 0, c.font_ui);
-    c.cmb_monitor = make_ctrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL,
-                              96, 361, 340, 180, ID_CMB_MONITOR, c.font_ui);
-
-    c.chk_overlay_unlock = make_chk(L"Unlock Position (Drag)", 32, 398, 196, ID_CHK_OVERLAY_UNLOCK);
-
-    make_ctrl(L"STATIC", L"Anchor", 0, 246, 401, 52, 20, 0, c.font_ui);
-    c.cmb_corner = make_ctrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL,
-                             302, 397, 134, 140, ID_CMB_CORNER, c.font_ui);
-
-    make_ctrl(L"STATIC", L"Pos X", 0, 32, 434, 46, 20, 0, c.font_ui);
-    make_ctrl(L"BUTTON", L"-20", BS_PUSHBUTTON | WS_TABSTOP,  84, 430, 38, 24, ID_BTN_X_DEC, c.font_ui);
-    c.edt_pos_x = make_ctrl(L"EDIT", L"16", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_CENTER,
-                            126, 431, 50, 22, ID_EDT_POS_X, c.font_ui);
-    make_ctrl(L"BUTTON", L"+20", BS_PUSHBUTTON | WS_TABSTOP, 180, 430, 38, 24, ID_BTN_X_INC, c.font_ui);
-
-    make_ctrl(L"STATIC", L"Pos Y", 0, 246, 434, 46, 20, 0, c.font_ui);
-    make_ctrl(L"BUTTON", L"-20", BS_PUSHBUTTON | WS_TABSTOP, 302, 430, 38, 24, ID_BTN_Y_DEC, c.font_ui);
-    c.edt_pos_y = make_ctrl(L"EDIT", L"16", WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_CENTER,
-                            344, 431, 50, 22, ID_EDT_POS_Y, c.font_ui);
-    make_ctrl(L"BUTTON", L"+20", BS_PUSHBUTTON | WS_TABSTOP, 398, 430, 38, 24, ID_BTN_Y_INC, c.font_ui);
-
-    // Card 4: System & Status (y=472..598)
-    c.chk_start_min   = make_chk(L"Start Minimized to Tray",  32, 498, 198, ID_CHK_START_MIN);
-    c.chk_run_startup = make_chk(L"Run at Windows Startup",  246, 498, 190, ID_CHK_RUN_STARTUP);
+    constexpr DWORD kEditStyle = WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL | ES_CENTER;
+    c.edt_zoom       = make_ctrl(L"EDIT", L"1.0", kEditStyle, 372, 258, 44, 22, ID_EDT_ZOOM,       c.font_ui);
+    c.edt_bg_opacity = make_ctrl(L"EDIT", L"75",  kEditStyle, 372, 292, 44, 22, ID_EDT_BG_OPACITY, c.font_ui);
+    c.edt_pos_x      = make_ctrl(L"EDIT", L"16",  kEditStyle, 126, 431, 50, 22, ID_EDT_POS_X,      c.font_ui);
+    c.edt_pos_y      = make_ctrl(L"EDIT", L"16",  kEditStyle, 344, 431, 50, 22, ID_EDT_POS_Y,      c.font_ui);
 
     c.lbl_status = make_ctrl(L"STATIC", L"Initializing sensors...", SS_NOPREFIX,
                              40, 530, 388, 52, ID_LBL_STATUS, c.font_ui);
@@ -243,22 +248,15 @@ OptionsControls OptionsControls::build(
         ShowWindow(c.btn_enable_fps, SW_HIDE);
     }
 
-    const AnchorCorner corners[5] = {
-        AnchorCorner::TopLeft, AnchorCorner::TopRight, AnchorCorner::BottomLeft,
-        AnchorCorner::BottomRight, AnchorCorner::Custom,
-    };
-    for (AnchorCorner corner : corners) {
-        SendMessageW(c.cmb_corner, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(anchor_label(corner)));
+    for (uint32_t i = 0; i < 5; ++i) {
+        SendMessageW(c.cmb_corner, CB_ADDSTRING, 0,
+                     reinterpret_cast<LPARAM>(anchor_label(anchor_from_u32(i))));
     }
     for (uint32_t ms : REFRESH_OPTIONS) {
         wchar_t label[32];
         wsprintfW(label, L"%u ms", ms);
         SendMessageW(c.cmb_refresh, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
     }
-
-    // Bottom Action Bar (y=614..644)
-    make_ctrl(L"BUTTON", L"Minimize to Tray", BS_PUSHBUTTON | WS_TABSTOP,  18, 614, 208, 30, ID_BTN_TRAY, c.font_bold);
-    make_ctrl(L"BUTTON", L"Exit",             BS_PUSHBUTTON | WS_TABSTOP, 242, 614, 208, 30, ID_BTN_EXIT, c.font_ui);
 
     c.refresh_monitor_list(cfg.monitor_target);
     c.sync_from_config(cfg);
@@ -295,10 +293,10 @@ void OptionsControls::paint_window(HWND hwnd) const {
     HGDIOBJ old_brush = SelectObject(hdc, brush_card);
     const int rad = s(10);
 
-    RoundRect(hdc, s(18),  s(44), s(450), s(188), rad, rad);
-    RoundRect(hdc, s(18), s(196), s(450), s(328), rad, rad);
-    RoundRect(hdc, s(18), s(336), s(450), s(464), rad, rad);
-    RoundRect(hdc, s(18), s(472), s(450), s(598), rad, rad);
+    static constexpr int16_t kCards[4][2] = {{44, 188}, {196, 328}, {336, 464}, {472, 598}};
+    for (const auto& card : kCards) {
+        RoundRect(hdc, s(18), s(card[0]), s(450), s(card[1]), rad, rad);
+    }
 
     SelectObject(hdc, pen_status);
     SelectObject(hdc, brush_status);
@@ -310,10 +308,16 @@ void OptionsControls::paint_window(HWND hwnd) const {
 
     SelectObject(hdc, font_section);
     SetTextColor(hdc, COL_TEXT_MUTED);
-    TextOutW(hdc, s(32),  s(52), L"MONITORED METRICS",    17);
-    TextOutW(hdc, s(32), s(204), L"OVERLAY & APPEARANCE", 20);
-    TextOutW(hdc, s(32), s(344), L"POSITION",              8);
-    TextOutW(hdc, s(32), s(480), L"SYSTEM & STATUS",      15);
+    struct SecSpec { int16_t y; const wchar_t* title; int len; };
+    static constexpr SecSpec kSections[4] = {
+        { 52, L"MONITORED METRICS",    17},
+        {204, L"OVERLAY & APPEARANCE", 20},
+        {344, L"POSITION",              8},
+        {480, L"SYSTEM & STATUS",      15},
+    };
+    for (const auto& sec : kSections) {
+        TextOutW(hdc, s(32), s(sec.y), sec.title, sec.len);
+    }
 
     SelectObject(hdc, old_brush);
     SelectObject(hdc, old_pen);

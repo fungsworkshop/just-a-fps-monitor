@@ -24,7 +24,7 @@ WIN_SRCS := \
 WIN_OBJS := $(patsubst src/%.cpp,$(BUILD_DIR)/%.o,$(WIN_SRCS))
 
 WIN_CXXFLAGS := -std=c++20 -Os -Wall -Wextra -Werror \
-	-fno-exceptions -fno-rtti -fno-threadsafe-statics \
+	-fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-ident -fmerge-all-constants \
 	-DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_WIN32_WINNT=0x0A00 \
 	-ffunction-sections -fdata-sections
 
