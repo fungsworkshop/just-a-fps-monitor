@@ -1,6 +1,6 @@
 # Just a FPS monitor
 
-An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware telemetry monitor written in **C++20** (pure Win32 API + GDI + Common Controls v6) — **320–375 KB single `.exe`**, **~4–10 MB RAM**, **0 external dependencies**, and **0 per-frame memory allocations**.
+An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware telemetry monitor written in **C++20** (pure Win32 API + GDI + Common Controls v6) — **320–375 KB single `.exe`**, **~4–10 MB RAM**.
 
 ## Download
 
