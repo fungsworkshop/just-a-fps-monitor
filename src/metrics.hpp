@@ -11,15 +11,15 @@ namespace jfps {
 
 enum class FpsEngine : uint8_t {
     Etw,
-    DwmFallback,
+    PermissionRequired,
     Idle,
 };
 
 inline const wchar_t* fps_engine_description(FpsEngine e) {
     switch (e) {
-        case FpsEngine::Etw:         return L"ETW Present Trace (DirectX/Vulkan)";
-        case FpsEngine::DwmFallback: return L"DWM Fallback (Elevate for game FPS)";
-        case FpsEngine::Idle:        return L"Initializing...";
+        case FpsEngine::Etw:                return L"Active (DirectX / Vulkan)";
+        case FpsEngine::PermissionRequired: return L"Game FPS requires one-time Admin permission.";
+        case FpsEngine::Idle:               return L"Initializing...";
     }
     return L"Initializing...";
 }

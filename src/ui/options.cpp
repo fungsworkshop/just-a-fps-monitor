@@ -48,9 +48,20 @@ std::string read_edit_utf8(HWND hwnd) {
     return wide_to_utf8(std::wstring_view(buf, static_cast<size_t>(std::min(len, 63))));
 }
 
-void set_text_ascii(HWND hwnd, const std::string& s) {
-    std::wstring w = utf8_to_wide(s);
-    SetWindowTextW(hwnd, w.c_str());
+#ifndef BCM_SETSHIELD
+#define BCM_SETSHIELD 0x160C
+#endif
+
+void set_text_i32(HWND hwnd, int32_t value) {
+    wchar_t buf[24];
+    std::swprintf(buf, 24, L"%d", value);
+    SetWindowTextW(hwnd, buf);
+}
+
+void set_text_zoom(HWND hwnd, uint32_t zoom_pct) {
+    wchar_t buf[16];
+    std::swprintf(buf, 16, L"%.1f", static_cast<double>(zoom_pct) / 100.0);
+    SetWindowTextW(hwnd, buf);
 }
 
 HFONT make_segoe_font(int32_t px, int weight) {
@@ -75,7 +86,7 @@ bool is_options_visible(HWND hwnd) {
 }
 
 DWORD options_window_style() {
-    return WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    return WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
 }
 
 RECT compute_options_window_rect() {
@@ -107,8 +118,7 @@ OptionsControls OptionsControls::build(
     HWND parent,
     HINSTANCE hinstance,
     HICON header_icon,
-    const AppConfig& cfg,
-    bool is_elevated)
+    const AppConfig& cfg)
 {
     INITCOMMONCONTROLSEX icc{};
     icc.dwSize = sizeof(icc);
@@ -214,11 +224,14 @@ OptionsControls OptionsControls::build(
     c.chk_start_min   = make_chk(L"Start Minimized to Tray",  32, 472, 198, ID_CHK_START_MIN);
     c.chk_run_startup = make_chk(L"Run at Windows Startup",  246, 472, 190, ID_CHK_RUN_STARTUP);
 
-    c.lbl_status = make_ctrl(L"STATIC", L"Initializing telemetry sensors...", 0,
-                             40, 507, 284, 56, ID_LBL_STATUS, c.font_ui);
-    HWND btn_elev = make_ctrl(L"BUTTON", is_elevated ? L"Admin Active" : L"Elevate (Admin)",
-                              BS_PUSHBUTTON | WS_TABSTOP, 330, 519, 102, 28, ID_BTN_ELEVATE, c.font_ui);
-    if (is_elevated) EnableWindow(btn_elev, FALSE);
+    c.lbl_status = make_ctrl(L"STATIC", L"Initializing sensors...", SS_NOPREFIX,
+                             40, 507, 388, 56, ID_LBL_STATUS, c.font_ui);
+    c.btn_enable_fps = make_ctrl(L"BUTTON", L"Enable Game FPS",
+                                 BS_PUSHBUTTON | WS_TABSTOP, 300, 519, 130, 28, ID_BTN_ENABLE_FPS, c.font_ui);
+    if (c.btn_enable_fps) {
+        SendMessageW(c.btn_enable_fps, BCM_SETSHIELD, 0, TRUE);
+        ShowWindow(c.btn_enable_fps, SW_HIDE);
+    }
 
     const AnchorCorner corners[5] = {
         AnchorCorner::TopLeft, AnchorCorner::TopRight, AnchorCorner::BottomLeft,
@@ -299,7 +312,7 @@ void OptionsControls::paint_window(HWND hwnd) const {
 
 LRESULT OptionsControls::ctl_color(HDC hdc, HWND ctrl) const {
     const WORD id = static_cast<WORD>(GetDlgCtrlID(ctrl));
-    if (id == ID_LBL_STATUS || id == ID_BTN_ELEVATE) {
+    if (id == ID_LBL_STATUS || id == ID_BTN_ENABLE_FPS) {
         SetTextColor(hdc, COL_TEXT_PRIMARY);
         SetBkColor(hdc, COL_STATUS_BG);
         return reinterpret_cast<LRESULT>(brush_status);
@@ -344,13 +357,13 @@ void OptionsControls::sync_from_config(const AppConfig& cfg) const {
 
     const uint32_t clamped_z = std::clamp(cfg.zoom_pct, ZOOM_MIN_PCT, ZOOM_MAX_PCT);
     SendMessageW(trk_zoom, TBM_SETPOS, TRUE, static_cast<LPARAM>(clamped_z / 10));
-    set_text_ascii(edt_zoom, format_zoom_value(clamped_z));
+    set_text_zoom(edt_zoom, clamped_z);
 
-    set_text_ascii(edt_pos_x, std::to_string(cfg.overlay_x));
-    set_text_ascii(edt_pos_y, std::to_string(cfg.overlay_y));
+    set_text_i32(edt_pos_x, cfg.overlay_x);
+    set_text_i32(edt_pos_y, cfg.overlay_y);
 
     SendMessageW(trk_bg_opacity, TBM_SETPOS, TRUE, static_cast<LPARAM>(cfg.bg_opacity_pct));
-    set_text_ascii(edt_bg_opacity, std::to_string(cfg.bg_opacity_pct));
+    set_text_i32(edt_bg_opacity, cfg.bg_opacity_pct);
 
     g_syncing.store(false, std::memory_order_seq_cst);
 }
@@ -359,13 +372,13 @@ void OptionsControls::sync_zoom_controls(uint32_t zoom_pct) const {
     g_syncing.store(true, std::memory_order_seq_cst);
     const uint32_t clamped = std::clamp(zoom_pct, ZOOM_MIN_PCT, ZOOM_MAX_PCT);
     SendMessageW(trk_zoom, TBM_SETPOS, TRUE, static_cast<LPARAM>(clamped / 10));
-    set_text_ascii(edt_zoom, format_zoom_value(clamped));
+    set_text_zoom(edt_zoom, clamped);
     g_syncing.store(false, std::memory_order_seq_cst);
 }
 
 void OptionsControls::sync_zoom_text(uint32_t zoom_pct) const {
     g_syncing.store(true, std::memory_order_seq_cst);
-    set_text_ascii(edt_zoom, format_zoom_value(zoom_pct));
+    set_text_zoom(edt_zoom, zoom_pct);
     g_syncing.store(false, std::memory_order_seq_cst);
 }
 
@@ -382,8 +395,8 @@ std::optional<uint32_t> OptionsControls::read_zoom_edit() const {
 void OptionsControls::sync_position_fields(int32_t x, int32_t y, AnchorCorner anchor) const {
     g_syncing.store(true, std::memory_order_seq_cst);
     SendMessageW(cmb_corner, CB_SETCURSEL, static_cast<WPARAM>(anchor), 0);
-    set_text_ascii(edt_pos_x, std::to_string(x));
-    set_text_ascii(edt_pos_y, std::to_string(y));
+    set_text_i32(edt_pos_x, x);
+    set_text_i32(edt_pos_y, y);
     g_syncing.store(false, std::memory_order_seq_cst);
 }
 
@@ -404,13 +417,13 @@ std::pair<std::optional<int32_t>, std::optional<int32_t>> OptionsControls::read_
 void OptionsControls::sync_bg_opacity_controls(uint8_t pct) const {
     g_syncing.store(true, std::memory_order_seq_cst);
     SendMessageW(trk_bg_opacity, TBM_SETPOS, TRUE, static_cast<LPARAM>(pct));
-    set_text_ascii(edt_bg_opacity, std::to_string(pct));
+    set_text_i32(edt_bg_opacity, pct);
     g_syncing.store(false, std::memory_order_seq_cst);
 }
 
 void OptionsControls::sync_bg_opacity_text(uint8_t pct) const {
     g_syncing.store(true, std::memory_order_seq_cst);
-    set_text_ascii(edt_bg_opacity, std::to_string(pct));
+    set_text_i32(edt_bg_opacity, pct);
     g_syncing.store(false, std::memory_order_seq_cst);
 }
 
@@ -466,10 +479,31 @@ void OptionsControls::read_into_config(AppConfig& cfg) const {
     cfg.sanitize();
 }
 
+void OptionsControls::update_fps_permission_ui(FpsEngine engine) {
+    const bool show_btn = (engine == FpsEngine::PermissionRequired);
+    if (show_btn == showing_enable_btn) return;
+    showing_enable_btn = show_btn;
+
+    auto s = [&](int32_t v) { return (v * dpi) / 96; };
+    if (lbl_status) {
+        const int32_t w = show_btn ? 252 : 388;
+        MoveWindow(lbl_status, s(40), s(507), s(w), s(56), TRUE);
+    }
+    if (btn_enable_fps) {
+        ShowWindow(btn_enable_fps, show_btn ? SW_SHOW : SW_HIDE);
+    }
+}
+
 std::wstring OptionsControls::format_status(const std::wstring& gpu_name, FpsEngine engine, const wchar_t* note) {
-    std::wstring out = L"GPU: " + gpu_name + L"\r\nFPS: " + fps_engine_description(engine);
+    std::wstring out = L"GPU: " + gpu_name + L"\r\n";
+    if (engine == FpsEngine::PermissionRequired) {
+        out += fps_engine_description(engine);
+    } else {
+        out += L"Game FPS: ";
+        out += fps_engine_description(engine);
+    }
     if (note && note[0] != L'\0') {
-        out += L"\r\nState: ";
+        out += L"\r\n";
         out += note;
     }
     return out;

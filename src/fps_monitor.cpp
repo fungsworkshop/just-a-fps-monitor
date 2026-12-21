@@ -4,7 +4,6 @@
 #include <vector>
 
 #ifdef _WIN32
-#include <dwmapi.h>
 #include <evntcons.h>
 #include <evntrace.h>
 #include <cstring>
@@ -280,39 +279,9 @@ DWORD WINAPI etw_consumer_thread(LPVOID param) {
 
 } // namespace
 
-std::optional<float> DwmFallback::sample() {
-    DWM_TIMING_INFO info{};
-    info.cbSize = sizeof(info);
-    if (FAILED(DwmGetCompositionTimingInfo(nullptr, &info))) {
-        return std::nullopt;
-    }
-    const uint64_t qpc = info.qpcVBlank;
-    const uint64_t frames = info.cRefresh;
-    std::optional<float> res;
-    if (initialized && qpc > prev_qpc && frames >= prev_frames) {
-        const double dt = static_cast<double>(qpc - prev_qpc) / static_cast<double>(qpc_freq);
-        const uint64_t df = frames - prev_frames;
-        if (dt > 0.15 && df > 0) {
-            float fps = static_cast<float>(static_cast<double>(df) / dt);
-            if (info.rateRefresh.uiDenominator > 0 && info.rateRefresh.uiNumerator > 0) {
-                float max_hz = static_cast<float>(info.rateRefresh.uiNumerator) /
-                               static_cast<float>(info.rateRefresh.uiDenominator);
-                fps = std::min(fps, max_hz + 0.5f);
-            }
-            res = fps;
-        }
-    }
-    prev_frames = frames;
-    prev_qpc    = qpc;
-    initialized = true;
-    return res;
-}
-
 FpsMonitor::FpsMonitor() {
     own_pid_ = GetCurrentProcessId();
-    const uint64_t freq = query_qpc_freq();
-    etw_state().qpc_freq = freq;
-    dwm_.qpc_freq = freq;
+    etw_state().qpc_freq = query_qpc_freq();
     if (try_start_etw()) {
         engine_ = FpsEngine::Etw;
     }
@@ -402,7 +371,7 @@ std::pair<std::optional<float>, FpsEngine> FpsMonitor::sample() {
         ReleaseSRWLockExclusive(&st.lock);
         return {fps, FpsEngine::Etw};
     }
-    return {dwm_.sample(), FpsEngine::DwmFallback};
+    return {std::nullopt, engine_};
 }
 
 void FpsMonitor::pause() {
@@ -414,8 +383,6 @@ void FpsMonitor::pause() {
             st.tracker.clear();
             ReleaseSRWLockExclusive(&st.lock);
         }
-    } else {
-        dwm_.reset();
     }
 }
 

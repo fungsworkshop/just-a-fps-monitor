@@ -35,7 +35,7 @@ if(WIN32)
     endif()
 
     target_link_libraries(just-a-fps-monitor PRIVATE
-        user32 gdi32 shell32 comctl32 advapi32 ole32 oleaut32 pdh dwmapi
+        user32 gdi32 shell32 comctl32 advapi32 ole32 oleaut32 pdh
     )
 endif()
 
@@ -48,7 +48,7 @@ add_executable(unit_tests
 )
 if(WIN32)
     target_compile_definitions(unit_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
-    target_link_libraries(unit_tests PRIVATE advapi32 dwmapi shell32)
+    target_link_libraries(unit_tests PRIVATE advapi32 shell32)
 endif()
 if(MSVC)
     target_compile_definitions(unit_tests PRIVATE _CRT_SECURE_NO_WARNINGS)

@@ -23,7 +23,7 @@ if not errorlevel 1 (
         src\fps_monitor.cpp src\sys_monitor.cpp src\gpu_monitor.cpp ^
         src\ui\overlay.cpp src\ui\tray.cpp src\ui\options.cpp src\ui\app.cpp ^
         build\app_rc.o -municode -mwindows -s -Wl,--gc-sections -static -static-libgcc -static-libstdc++ ^
-        -luser32 -lgdi32 -lshell32 -lcomctl32 -ladvapi32 -lole32 -loleaut32 -lpdh -ldwmapi ^
+        -luser32 -lgdi32 -lshell32 -lcomctl32 -ladvapi32 -lole32 -loleaut32 -lpdh ^
         -o dist\just-a-fps-monitor.exe
     if errorlevel 1 goto :fail
     goto :done
@@ -54,14 +54,14 @@ if errorlevel 1 goto :fail
 
 echo [INFO] Compiling Just a FPS monitor with MSVC...
 cl /nologo /std:c++20 /O1 /GL /MT /EHsc /W4 /utf-8 ^
-   /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 ^
+   /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /D_CRT_SECURE_NO_WARNINGS ^
    /Fobuild\ /Fedist\just-a-fps-monitor.exe ^
    src\main.cpp src\config.cpp src\metrics.cpp src\win_util.cpp src\hwinfo_shm.cpp ^
    src\fps_monitor.cpp src\sys_monitor.cpp src\gpu_monitor.cpp ^
    src\ui\overlay.cpp src\ui\tray.cpp src\ui\options.cpp src\ui\app.cpp ^
    build\app.res ^
-   /link /SUBSYSTEM:WINDOWS /LTCG /OPT:REF /OPT:ICF ^
-   user32.lib gdi32.lib shell32.lib comctl32.lib advapi32.lib ole32.lib oleaut32.lib pdh.lib dwmapi.lib
+   /link /SUBSYSTEM:WINDOWS /LTCG /OPT:REF /OPT:ICF /MANIFEST:NO ^
+   user32.lib gdi32.lib shell32.lib comctl32.lib advapi32.lib ole32.lib oleaut32.lib pdh.lib
 if errorlevel 1 goto :fail
 
 :done

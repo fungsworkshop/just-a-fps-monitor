@@ -45,7 +45,7 @@ constexpr WORD ID_EDT_POS_Y          = 1034;
 constexpr WORD ID_BTN_Y_INC          = 1035;
 
 constexpr WORD ID_LBL_STATUS         = 1040;
-constexpr WORD ID_BTN_ELEVATE        = 1041;
+constexpr WORD ID_BTN_ENABLE_FPS     = 1041;
 
 constexpr WORD ID_BTN_TRAY           = 1051;
 constexpr WORD ID_BTN_EXIT           = 1052;
@@ -97,9 +97,10 @@ struct OptionsControls {
     HWND chk_start_min      = nullptr;
     HWND chk_run_startup    = nullptr;
     HWND lbl_status         = nullptr;
+    HWND btn_enable_fps     = nullptr;
+    bool showing_enable_btn = false;
 
-    static OptionsControls build(HWND parent, HINSTANCE hinstance, HICON header_icon,
-                                 const AppConfig& cfg, bool is_elevated);
+    static OptionsControls build(HWND parent, HINSTANCE hinstance, HICON header_icon, const AppConfig& cfg);
     void paint_window(HWND hwnd) const;
     LRESULT ctl_color(HDC hdc, HWND ctrl) const;
 
@@ -119,6 +120,7 @@ struct OptionsControls {
 
     void read_into_config(AppConfig& cfg) const;
 
+    void update_fps_permission_ui(FpsEngine engine);
     static std::wstring format_status(const std::wstring& gpu_name, FpsEngine engine, const wchar_t* note);
     void set_status_text(const wchar_t* text) const;
     void destroy_resources();

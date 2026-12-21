@@ -54,7 +54,9 @@ private:
 };
 
 bool is_elevated();
-bool relaunch_elevated();
+std::wstring current_user_sid_string();
+bool grant_etw_permission_to_sid(const wchar_t* sid_str);
+bool relaunch_enable_game_fps();
 
 } // namespace jfps
 #endif

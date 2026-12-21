@@ -27,7 +27,7 @@ WIN_CXXFLAGS := -std=c++20 -Os -Wall -Wextra -Werror \
 WIN_LDFLAGS := -municode -mwindows -s -Wl,--gc-sections \
 	-static -static-libgcc -static-libstdc++
 
-WIN_LIBS := -luser32 -lgdi32 -lshell32 -lcomctl32 -ladvapi32 -lole32 -loleaut32 -lpdh -ldwmapi
+WIN_LIBS := -luser32 -lgdi32 -lshell32 -lcomctl32 -ladvapi32 -lole32 -loleaut32 -lpdh
 
 .PHONY: all test windows clean
 

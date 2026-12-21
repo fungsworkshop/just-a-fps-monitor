@@ -67,7 +67,6 @@ struct WorkerShared {
 
 struct UiState {
     UINT                            taskbar_created_msg = 0;
-    bool                            is_elevated         = false;
     AppConfig                       cfg;
     std::wstring                    status_note;
     std::wstring                    last_status_text;
@@ -108,12 +107,28 @@ void sync_worker_atomics(const AppConfig& cfg) {
 }
 
 void refresh_status_if_visible(HWND hwnd, const MetricsSnapshot& snap, const std::wstring& gpu) {
-    if (!is_options_visible(hwnd) || !ui().has_controls) return;
+    if (!ui().has_controls) return;
+    ui().controls.update_fps_permission_ui(snap.fps_engine);
+    if (!is_options_visible(hwnd)) return;
     const wchar_t* note = ui().status_note.empty() ? nullptr : ui().status_note.c_str();
     std::wstring next = OptionsControls::format_status(gpu, snap.fps_engine, note);
     if (ui().last_status_text != next) {
         ui().last_status_text = next;
         ui().controls.set_status_text(next.c_str());
+    }
+}
+
+void request_enable_game_fps(HWND hwnd) {
+    const int choice = MessageBoxW(
+        hwnd,
+        L"Game FPS requires one-time Administrator permission.\n\n"
+        L"Clicking OK will request elevation once and add your Windows account to the built-in "
+        L"\"Performance Log Users\" group.\n\n"
+        L"Game FPS will start immediately, and no Admin prompts will be needed after your next Windows sign-in.",
+        L"Enable Game FPS",
+        MB_OKCANCEL | MB_ICONINFORMATION);
+    if (choice == IDOK && relaunch_enable_game_fps()) {
+        DestroyWindow(hwnd);
     }
 }
 
@@ -350,7 +365,8 @@ LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam
             if (ev == WM_LBUTTONUP || ev == WM_LBUTTONDBLCLK) {
                 open_options_window(hwnd);
             } else if (ev == WM_RBUTTONUP && ui().tray) {
-                show_tray_context_menu(ui().tray->hwnd(), ui().cfg, ui().is_elevated);
+                auto [snap, gpu] = read_latest_metrics();
+                show_tray_context_menu(ui().tray->hwnd(), ui().cfg, snap.fps_engine == FpsEngine::PermissionRequired);
             }
             return 0;
         }
@@ -379,8 +395,8 @@ LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam
                     apply_and_persist(hwnd, cfg, nullptr);
                     return 0;
                 }
-                case CMD_TRAY_ELEVATE:
-                    if (relaunch_elevated()) DestroyWindow(hwnd);
+                case CMD_TRAY_ENABLE_FPS:
+                    request_enable_game_fps(hwnd);
                     return 0;
                 case CMD_TRAY_EXIT:
                     DestroyWindow(hwnd);
@@ -478,8 +494,8 @@ LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam
                 case ID_BTN_TRAY:
                     if (notify == BN_CLICKED) hide_options_window(hwnd);
                     break;
-                case ID_BTN_ELEVATE:
-                    if (notify == BN_CLICKED && relaunch_elevated()) DestroyWindow(hwnd);
+                case ID_BTN_ENABLE_FPS:
+                    if (notify == BN_CLICKED) request_enable_game_fps(hwnd);
                     break;
                 case ID_BTN_EXIT:
                     if (notify == BN_CLICKED) DestroyWindow(hwnd);
@@ -600,10 +616,12 @@ void focus_existing_instance() {
     }
 }
 
-void run_app(bool start_minimized_arg) {
+void run_app(bool start_minimized_arg, bool fps_perm_granted) {
     AppConfig cfg = AppConfig::load();
     ui().cfg = cfg;
-    ui().is_elevated = is_elevated();
+    if (fps_perm_granted) {
+        ui().status_note = L"Permission saved (no Admin prompt after next sign-in)";
+    }
 
     HINSTANCE hinstance = GetModuleHandleW(nullptr);
     HICON icon_lg = load_app_icon(hinstance, 32);
@@ -636,7 +654,7 @@ void run_app(bool start_minimized_arg) {
 
     sync_worker_atomics(cfg);
 
-    ui().controls     = OptionsControls::build(hwnd, hinstance, icon_lg, cfg, ui().is_elevated);
+    ui().controls     = OptionsControls::build(hwnd, hinstance, icon_lg, cfg);
     ui().has_controls = true;
     ui().overlay      = OverlayWindow::create(hinstance, hwnd, cfg);
     ui().tray         = std::make_unique<TrayIcon>(hwnd, load_app_icon(hinstance, 32));

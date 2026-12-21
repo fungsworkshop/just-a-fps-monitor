@@ -235,7 +235,8 @@ void composite_runs(
     uint32_t* mask,
     int32_t w,
     int32_t h,
-    const std::vector<DrawRun>& runs,
+    const DrawRun* runs,
+    size_t run_count,
     const ScaledLayout& sc,
     uint8_t bg_opacity_pct)
 {
@@ -246,7 +247,8 @@ void composite_runs(
 
     int32_t min_x = w, max_x = 0, min_y = h, max_y = 0;
 
-    for (const auto& run : runs) {
+    for (size_t i = 0; i < run_count; ++i) {
+        const auto& run = runs[i];
         min_x = std::min(min_x, std::max(0, run.x));
         max_x = std::max(max_x, std::min(w, run.x + run.w));
         min_y = std::min(min_y, std::max(0, run.y));
@@ -286,7 +288,8 @@ void composite_runs(
     }
 
     // Pass 2: 100% opaque colored anti-aliased text runs
-    for (const auto& run : runs) {
+    for (size_t i = 0; i < run_count; ++i) {
+        const auto& run = runs[i];
         const int32_t x0 = std::max(0, run.x);
         const int32_t x1 = std::min(w, run.x + run.w);
         const int32_t y0 = std::max(0, run.y);
@@ -490,8 +493,12 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
     const auto sc = ScaledLayout::from_zoom(cfg.zoom_pct);
     ensure_fonts(sc.font_px, sc.fps_font_px);
 
-    std::vector<DrawRun> runs;
-    runs.reserve(14);
+    DrawRun runs[16];
+    size_t  run_count  = 0;
+    auto push_run = [&](DrawRun r) {
+        if (run_count < 16) runs[run_count++] = r;
+    };
+
     int32_t y          = sc.pad_y;
     int32_t max_right  = sc.pad_x + 40;
     int32_t max_bottom = sc.pad_y;
@@ -504,8 +511,8 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
         const int32_t tag_gap = (sc.label_gap * 3) / 5;
         const int32_t tag_y   = y + (ascent_fps_ - ascent_label_);
 
-        runs.push_back({hud.fps->value, sc.pad_x, y, num_sz.cx, num_sz.cy, hud.fps->value_color, FontKind::FpsLarge});
-        runs.push_back({"FPS", sc.pad_x + num_sz.cx + tag_gap, tag_y, tag_sz.cx, tag_sz.cy, hud.fps->tag_color, FontKind::LabelSans});
+        push_run({hud.fps->value, sc.pad_x, y, num_sz.cx, num_sz.cy, hud.fps->value_color, FontKind::FpsLarge});
+        push_run({"FPS", sc.pad_x + num_sz.cx + tag_gap, tag_y, tag_sz.cx, tag_sz.cy, hud.fps->tag_color, FontKind::LabelSans});
 
         max_right  = std::max<int32_t>(max_right, sc.pad_x + num_sz.cx + tag_gap + tag_sz.cx);
         max_bottom = std::max<int32_t>({max_bottom, y + num_sz.cy, tag_y + tag_sz.cy});
@@ -537,14 +544,14 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
         for (const auto& row : hud.rows) {
             const SIZE lbl_sz = measure_text(mem_dc_, font_label_, row.label);
             const int32_t lbl_y = y + lbl_off_y;
-            runs.push_back({row.label, sc.pad_x, lbl_y, lbl_sz.cx, lbl_sz.cy, row.label_color, FontKind::LabelSans});
+            push_run({row.label, sc.pad_x, lbl_y, lbl_sz.cx, lbl_sz.cy, row.label_color, FontKind::LabelSans});
             max_bottom = std::max<int32_t>(max_bottom, lbl_y + lbl_sz.cy);
 
             int32_t cx = val_start_x;
             const int32_t val_y = y + val_off_y;
             for (const auto& span : row.spans) {
                 const SIZE s_sz = measure_text(mem_dc_, font_mono_, span.text);
-                runs.push_back({span.text, cx, val_y, s_sz.cx, s_sz.cy, span.color, FontKind::ValueMono});
+                push_run({span.text, cx, val_y, s_sz.cx, s_sz.cy, span.color, FontKind::ValueMono});
                 max_bottom = std::max<int32_t>(max_bottom, val_y + s_sz.cy);
                 cx += s_sz.cx;
             }
@@ -570,7 +577,7 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
         composite_runs(
             mem_dc_, font_mono_, font_label_, font_fps_,
             out_dib_.bits, mask_dib_.bmp, mask_dib_.bits,
-            w, h, runs, sc, cfg.bg_opacity_pct);
+            w, h, runs, run_count, sc, cfg.bg_opacity_pct);
 
         cur_x_ = x;
         cur_y_ = y_pos;

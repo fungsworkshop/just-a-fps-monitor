@@ -9,8 +9,8 @@ An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware te
 ## Features
 
 - **Real-Time Game FPS**:
-  - **Primary**: Windows ETW (`Microsoft-Windows-DXGI`, `Microsoft-Windows-D3D9`, `Microsoft-Windows-DxgKrnl`) Present event tracing using raw kernel QPC timestamps (`PROCESS_TRACE_MODE_RAW_TIMESTAMP`, `ClientContext = 1`), `DXGI_PRESENT_TEST` filtering, and per-swapchain tracking. 100% read-only and anti-cheat safe (no DLL injection or API hooking).
-  - **Fallback**: `DwmGetCompositionTimingInfo` compositor frame rate without Admin rights, with one-click **Elevate (Admin)** in Options and Tray menu.
+  - Windows ETW (`Microsoft-Windows-DXGI`, `Microsoft-Windows-D3D9`, `Microsoft-Windows-DxgKrnl`) Present event tracing using raw kernel QPC timestamps (`PROCESS_TRACE_MODE_RAW_TIMESTAMP`, `ClientContext = 1`), `DXGI_PRESENT_TEST` filtering, and per-swapchain tracking. 100% read-only and anti-cheat safe (no DLL injection or API hooking).
+  - **One-Time Permission**: Runs as a standard user (`asInvoker`) with zero forced UAC prompts. If Windows blocks ETW, the overlay shows `-- FPS` and Options/Tray offer a one-click **Enable Game FPS** setup that adds your account to Windows' built-in `Performance Log Users` group so no future Admin prompts are needed.
 - **CPU %, CPU Temp (°C), System RAM (GB / GB)**:
   - `GetSystemTimes` + `GlobalMemoryStatusEx` + zero-driver temperature chain (HWiNFO64 Shared Memory `Global\HWiNFO_SENS_SM2` -> lazy PDH Thermal Zones -> native COM WMI).
 - **GPU %, GPU VRAM (GB / GB), GPU Temp (°C)**:

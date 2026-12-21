@@ -1,7 +1,9 @@
 #ifdef _WIN32
 #include "ui/app.hpp"
+#include "win_util.hpp"
 #include <windows.h>
 #include <cwchar>
+#include <string>
 
 namespace {
 
@@ -17,25 +19,58 @@ void enable_per_monitor_dpi() {
     }
 }
 
+std::wstring parse_grant_sid_arg(const wchar_t* cmd_line) {
+    if (!cmd_line) return {};
+    const wchar_t* flag = std::wcsstr(cmd_line, L"--grant-fps-sid");
+    if (!flag) return {};
+    const wchar_t* p = flag + 15;
+    while (*p == L' ' || *p == L'\t' || *p == L'=') ++p;
+    if (*p == L'"') ++p;
+    const wchar_t* start = p;
+    while (*p && *p != L' ' && *p != L'\t' && *p != L'"') ++p;
+    if (p == start) return {};
+    std::wstring sid(start, static_cast<size_t>(p - start));
+    if (sid.size() < 4 || sid[0] != L'S' || sid[1] != L'-') return {};
+    return sid;
+}
+
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmd_line, int) {
     enable_per_monitor_dpi();
 
-    HANDLE mutex = CreateMutexW(nullptr, FALSE, L"Local\\JustAFpsMonitorSingleInstanceMutex");
-    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
-        jfps::focus_existing_instance();
-        CloseHandle(mutex);
-        return 0;
+    const std::wstring grant_sid = parse_grant_sid_arg(cmd_line);
+    bool fps_perm_granted = false;
+    if (!grant_sid.empty() && jfps::is_elevated()) {
+        fps_perm_granted = jfps::grant_etw_permission_to_sid(grant_sid.c_str());
+    }
+
+    // Wait briefly for the previous non-elevated instance to exit during an elevated handoff.
+    HANDLE mutex = nullptr;
+    const int max_attempts = grant_sid.empty() ? 1 : 25;
+    for (int attempt = 0; attempt < max_attempts; ++attempt) {
+        mutex = CreateMutexW(nullptr, FALSE, L"Local\\JustAFpsMonitorSingleInstanceMutex");
+        if (!mutex || GetLastError() != ERROR_ALREADY_EXISTS) {
+            break;
+        }
+        if (attempt + 1 < max_attempts) {
+            CloseHandle(mutex);
+            mutex = nullptr;
+            Sleep(100);
+        } else {
+            jfps::focus_existing_instance();
+            CloseHandle(mutex);
+            return 0;
+        }
     }
 
     bool start_minimized = false;
-    if (cmd_line) {
+    if (cmd_line && grant_sid.empty()) {
         start_minimized = (std::wcsstr(cmd_line, L"--minimized") != nullptr) ||
                           (std::wcsstr(cmd_line, L"-m") != nullptr);
     }
 
-    jfps::run_app(start_minimized);
+    jfps::run_app(start_minimized, fps_perm_granted);
 
     if (mutex) CloseHandle(mutex);
     return 0;

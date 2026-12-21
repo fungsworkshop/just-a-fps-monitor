@@ -12,7 +12,7 @@ constexpr UINT   WM_TRAY_ICON            = WM_APP + 101;
 constexpr UINT_PTR CMD_TRAY_OPTIONS      = 3001;
 constexpr UINT_PTR CMD_TRAY_TOGGLE_OV    = 3002;
 constexpr UINT_PTR CMD_TRAY_TOGGLE_LOCK  = 3003;
-constexpr UINT_PTR CMD_TRAY_ELEVATE      = 3004;
+constexpr UINT_PTR CMD_TRAY_ENABLE_FPS   = 3004;
 constexpr UINT_PTR CMD_TRAY_EXIT         = 3005;
 
 HICON load_app_icon(HINSTANCE hinstance, int size_px);
@@ -39,7 +39,7 @@ private:
     std::wstring last_tip_;
 };
 
-void show_tray_context_menu(HWND hwnd, const AppConfig& cfg, bool is_elevated);
+void show_tray_context_menu(HWND hwnd, const AppConfig& cfg, bool needs_fps_permission);
 
 } // namespace jfps
 #endif

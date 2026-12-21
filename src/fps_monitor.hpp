@@ -38,16 +38,6 @@ private:
 
 #ifdef _WIN32
 
-struct DwmFallback {
-    uint64_t qpc_freq = 10000000;
-    uint64_t prev_frames = 0;
-    uint64_t prev_qpc = 0;
-    bool     initialized = false;
-
-    void reset() { initialized = false; }
-    std::optional<float> sample();
-};
-
 class FpsMonitor {
 public:
     FpsMonitor();
@@ -66,12 +56,11 @@ private:
     void refresh_foreground_pid() const;
 
     uint32_t              own_pid_ = 0;
-    FpsEngine             engine_  = FpsEngine::DwmFallback;
+    FpsEngine             engine_  = FpsEngine::PermissionRequired;
     std::atomic<uint64_t> session_handle_{0};
     std::atomic<uint64_t> trace_handle_{UINT64_MAX};
     std::atomic<bool>     stopping_{false};
     HANDLE                etw_thread_ = nullptr;
-    DwmFallback           dwm_;
 };
 
 #endif

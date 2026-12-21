@@ -66,7 +66,7 @@ void TrayIcon::remove() {
     added_ = false;
 }
 
-void show_tray_context_menu(HWND hwnd, const AppConfig& cfg, bool is_elevated) {
+void show_tray_context_menu(HWND hwnd, const AppConfig& cfg, bool needs_fps_permission) {
     HMENU hmenu = CreatePopupMenu();
     if (!hmenu) return;
 
@@ -79,9 +79,9 @@ void show_tray_context_menu(HWND hwnd, const AppConfig& cfg, bool is_elevated) {
     UINT lock_flags = MF_STRING | (cfg.overlay_locked ? MF_CHECKED : MF_UNCHECKED);
     AppendMenuW(hmenu, lock_flags, CMD_TRAY_TOGGLE_LOCK, L"Lock Overlay Position");
 
-    if (!is_elevated) {
+    if (needs_fps_permission) {
         AppendMenuW(hmenu, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(hmenu, MF_STRING, CMD_TRAY_ELEVATE, L"Restart as Administrator (ETW Game FPS)");
+        AppendMenuW(hmenu, MF_STRING, CMD_TRAY_ENABLE_FPS, L"Enable Game FPS...");
     }
 
     AppendMenuW(hmenu, MF_SEPARATOR, 0, nullptr);
