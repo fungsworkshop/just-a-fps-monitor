@@ -11,15 +11,14 @@ An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware te
 ### How Lightweight Is It?
 Built directly on native Windows APIs in C++20 — **no Electron, no Chromium/WebView2, no .NET runtime, and no background installer services**.
 
-| Metric | Just a FPS monitor | Typical Overlay Suites |
+| Metric | Just a FPS monitor | MSI Afterburner + RTSS |
 |---|---|---|
-| **Download / Binary Size** | **320 KB** *(MSVC)* – **375 KB** *(MinGW)*, single `.exe` | 80 – 300+ MB |
-| **Typical RAM Usage** | **~4 – 10 MB** *(Private Working Set; drops further when hidden)* | 100 – 400+ MB |
-| **External Dependencies** | **0** *(uses only 10 built-in Windows DLLs)* | Runtimes, helpers, updaters |
-| **Background Drivers / Services** | **0** *(100% portable, zero install)* | 1 – 3 services / kernel drivers |
-| **Worker Thread Stacks** | **256 KB** each *(4× smaller than Windows' 1 MB default)* | Dozens of threads (10+ MB stacks) |
-| **Per-Frame Memory Allocations** | **0** *(fixed 8 KB ring buffer for 1,024 frames)* | Continuous heap allocations |
-| **Idle / Hidden Overhead** | Auto-throttles to **2,000 ms**, pauses FPS trace, frees overlay buffers | Keeps polling & holding buffers |
+| **Binary / Install Size** | **320 KB** *(MSVC)* – **375 KB** *(MinGW)*, single `.exe` | ~50 – 100 MB installed *(two apps)* |
+| **Typical RAM Usage** | **~4 – 10 MB** *(Private Working Set; drops when hidden)* | ~20 – 50 MB *(combined)* |
+| **Running Processes** | **1** *(256 KB worker stacks, 8 KB zero-alloc FPS ring buffer)* | **2** *(Afterburner + RTSS hook server)* |
+| **Dependencies & Install** | **0** external deps *(10 built-in Windows DLLs, 100% portable)* | Installer + VC++ runtime + plugins |
+| **Game Hooking / Drivers** | **None** *(read-only ETW, zero kernel drivers)* | Installs kernel driver + injects DirectX/Vulkan hooks |
+| **Idle / Hidden Overhead** | Auto-throttles to **2,000 ms**, pauses FPS trace, frees buffers | Keeps RTSS hook server & sensor polling running |
 
 - **Anti-Cheat Safe Real-Time Game FPS**
   - Tracks DirectX 9/11/12 and Vulkan frame rates passively through Windows' built-in Event Tracing (`ETW`), with zero DLL injection or game hooking.
