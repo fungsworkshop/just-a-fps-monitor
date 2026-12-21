@@ -1,22 +1,22 @@
 # Just a FPS monitor
 
-An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware telemetry monitor written in **C++20** (pure Win32 API + GDI + Common Controls v6) — **320–385 KB single `.exe`**, **~4–10 MB RAM**.
+An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware telemetry monitor written in **C++20** (pure Win32 API + GDI + Common Controls v6) — **104–208 KB single `.exe`**, **~2–10 MB RAM**.
 
 ## Download
 
-- **[Download `just-a-fps-monitor.exe` — v0.1.0 (Windows x64)](https://github.com/fungsworkshop/just-a-fps-monitor/raw/main/dist/just-a-fps-monitor.exe)** — standalone statically-linked native Windows executable (no external DLLs or runtime required; [view file in repo](dist/just-a-fps-monitor.exe)).
+- **[Download `just-a-fps-monitor.exe` — v0.1.0 (Windows x64)](https://github.com/fungsworkshop/just-a-fps-monitor/raw/main/dist/just-a-fps-monitor.exe)** — standalone native Windows executable (zero external DLLs or runtime installers required; [view file in repo](dist/just-a-fps-monitor.exe)).
 
 ## Features
 
 ### How Lightweight Is It?
-Built natively in C++20 directly on standard Windows APIs — a single portable `.exe` with no Electron/Chromium UI, no .NET runtime, and no background service or installer.
+Built natively in C++20 directly on standard Windows APIs with zero C++ STL runtime bloat — a single portable `.exe` with no Electron/Chromium UI, no .NET runtime, and no background service or installer.
 
 | Metric | Just a FPS monitor | Afterburner + RTSS |
 |---|---|---|
-| **Binary / Install Size** | **320 KB** *(MSVC)* – **385 KB** *(MinGW)*, single `.exe` | ~50 – 100 MB installed *(two apps)* |
-| **Typical RAM Usage** | **~4 – 10 MB** *(Private Working Set; drops when hidden)* | ~20 – 50 MB *(combined)* |
-| **Running Processes** | **1** *(256 KB worker stacks, 8 KB zero-alloc FPS ring buffer)* | **2** *(Afterburner + RTSS hook server)* |
-| **Dependencies & Install** | **0** external deps *(10 built-in Windows DLLs, 100% portable)* | Installer + VC++ runtime + plugins |
+| **Binary / Install Size** | **104 KB** *(MinGW)* – **208 KB** *(MSVC `/MT`)*, single `.exe` | ~50 – 100 MB installed *(two apps)* |
+| **Typical RAM Usage** | **~2 – 10 MB** *(~2 MB FPS-only; scales with active sensors)* | ~20 – 50 MB *(combined)* |
+| **Running Processes** | **1** *(EcoQoS E-cores, low memory priority, 8 KB FPS ring)* | **2** *(Afterburner + RTSS hook server)* |
+| **Dependencies & Install** | **0** external deps *(7 built-in Windows DLLs, 100% portable)* | Installer + VC++ runtime + plugins |
 | **Game Hooking / Drivers** | **None** *(read-only ETW, zero kernel drivers)* | Installs kernel driver + injects DirectX/Vulkan hooks |
 | **Idle / Hidden Overhead** | Auto-throttles to **2,000 ms**, pauses FPS trace, frees buffers | Keeps RTSS hook server & sensor polling running |
 
@@ -26,14 +26,14 @@ Built natively in C++20 directly on standard Windows APIs — a single portable 
 
 - **Essential Hardware Telemetry (CPU, GPU, RAM, VRAM & Temps)**
   - Displays CPU usage & temp, System RAM (`GB / GB`), GPU usage & temp, and GPU VRAM (`GB / GB`) across NVIDIA, AMD, and Intel GPUs — with steady alignment even for 2-digit VRAM cards (e.g. `14 / 32 GB`) and 100+ GB RAM PCs (`24 / 128 GB`).
-  - Loads only the GPU backend your system actually uses (skipping `dxgi.dll` on NVIDIA systems to save ~2–4 MB of RAM), throttles temperature polling to once per second (**1,000 ms**), and installs **zero** kernel drivers — letting you spot thermal throttling or memory bottlenecks instantly without slowing down your PC or triggering anti-cheat driver blocks.
+  - Lazy-loads telemetry DLLs (`nvml.dll`, `dxgi.dll`, `atiadlxx.dll`, `pdh.dll`, `ole32.dll`, `oleaut32.dll`) only when their metrics are checked — unloading GPU backends when unchecked, throttling temperature polling to once per second (**1,000 ms**), opting into Windows Efficiency Mode (**EcoQoS** E-cores + low memory priority), and installing **zero** kernel drivers so games keep P-cores and RAM priority.
 
 - **Clean, Click-Through Multi-Monitor HUD Overlay**
   - Always-on-top transparent overlay with a 2× large color-coded FPS readout, optional `1% Low` / `ms` sub-row, independent **Zoom (`1.0x–4.0x`, `0.1x` step)** and **Background Opacity (`0%–100%`, `5%` step)**, **Multi-Monitor Anchoring** (`Primary Monitor`, `Follow Active Game`, or any specific display) with corner presets or drag-to-move (`Pos X/Y`), and instant **`Ctrl + Shift + O`** toggle.
-  - Redraws only when a visible number actually changes, caches its rounded backdrop and fonts, uses a fixed 20-entry stack buffer with zero per-frame heap allocations, and frees its drawing surfaces the moment you hide it — delivering crisp, distraction-free stats that never block mouse clicks, never jitter in width, and leave your frame rate untouched.
+  - Redraws only when a visible number actually changes, caches its rounded backdrop and fonts, uses a 100% stack-allocated layout and 20-entry draw buffer with zero per-frame heap allocations, and frees its drawing surfaces the moment you hide it — delivering crisp, distraction-free stats that never block mouse clicks, never jitter in width, and leave your frame rate untouched.
 
 - **Portable Single-File App & Quiet System Tray**
-  - Runs directly from a single sub-400 KB `.exe` with a clean Windows 11 Options window, optional **Start Minimized** and **Run at Windows Startup**, and automatic settings persistence.
+  - Runs directly from a single **104 KB** `.exe` with a clean Windows 11 Options window, optional **Start Minimized** and **Run at Windows Startup**, and automatic settings persistence.
   - No installer, no background updater, no internet traffic, and tray tooltip updates are throttled to every **2,500 ms** — drop it in any folder, configure it once in seconds, and delete the `.exe` anytime to leave zero clutter behind.
 
 ## Building
