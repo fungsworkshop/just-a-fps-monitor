@@ -67,6 +67,7 @@ make windows  # Build 99 KB Windows x64 dist/just-a-fps-monitor.exe
 ### Command-Line Flags
 - `--minimized` / `-m`: Start minimized directly to the system tray.
 
+<!--
 ## Code signing policy
 Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 
@@ -74,6 +75,7 @@ Free code signing provided by [SignPath.io](https://signpath.io/), certificate b
 - **Approvers**: [@fungsworkshop](https://github.com/fungsworkshop)
 
 **Privacy policy**: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. All hardware telemetry is read locally on your machine.
+-->
 
 ## License
 Licensed under the [MIT License](LICENSE).
