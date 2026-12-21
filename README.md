@@ -1,6 +1,6 @@
 # Just a FPS monitor
 
-A tiny, portable Windows real-time FPS & hardware monitor — **99 KB single `.exe`**, **~2–10 MB RAM**, zero installation.
+An ultra-lightweight, portable Windows real-time FPS & hardware monitor — **99 KB single `.exe`**, **~2–10 MB RAM**, zero installation.
 
 ## Download
 
