@@ -8,7 +8,7 @@ An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware te
 
 ## Features
 
-### How Lightweight Is It? (By the Numbers)
+### How Lightweight Is It?
 Built directly on native Windows APIs in C++20 — **no Electron, no Chromium/WebView2, no .NET runtime, and no background installer services**.
 
 | Metric | Just a FPS monitor | Typical Overlay Suites |
@@ -20,27 +20,21 @@ Built directly on native Windows APIs in C++20 — **no Electron, no Chromium/We
 | **Per-Frame Memory Allocations** | **0** *(fixed 8 KB ring buffer for 1,024 frames)* | Continuous heap allocations |
 | **Idle / Hidden Overhead** | Auto-throttles to **2,000 ms**, pauses FPS trace, frees overlay buffers | Keeps polling & holding buffers |
 
-### Feature · Advantage · Benefit
-
 - **Anti-Cheat Safe Real-Time Game FPS**
-  - **Feature:** Tracks DirectX 9/11/12 and Vulkan frame rates passively through Windows' built-in Event Tracing (`ETW`), with zero DLL injection or game hooking.
-  - **Advantage:** Never touches game files, memory, or graphics hooks — and needs only a one-click **Enable Game FPS** permission once (adding your account to Windows' `Performance Log Users` group so you never get repeated Admin popups).
-  - **Benefit:** True in-game FPS (even above your monitor's refresh rate) with full peace of mind in competitive online games.
+  - Tracks DirectX 9/11/12 and Vulkan frame rates passively through Windows' built-in Event Tracing (`ETW`), with zero DLL injection or game hooking.
+  - Never touches game files, memory, or graphics hooks, and needs only a one-click **Enable Game FPS** permission once (adding your account to Windows' `Performance Log Users` group so you never get repeated Admin popups) — giving you true in-game FPS, even above your monitor's refresh rate, with full peace of mind in competitive online games.
 
 - **Essential Hardware Telemetry (CPU, GPU, RAM, VRAM & Temps)**
-  - **Feature:** Displays CPU usage & temp, System RAM (`GB / GB`), GPU usage & temp, and GPU VRAM (`GB / GB`) across NVIDIA, AMD, and Intel GPUs — with steady alignment even for 2-digit VRAM cards (e.g. `14 / 32 GB`) and 100+ GB RAM PCs (`24 / 128 GB`).
-  - **Advantage:** Loads only the GPU backend your system actually uses (skipping `dxgi.dll` on NVIDIA systems to save ~2–4 MB of RAM), throttles temperature polling to once per second (**1,000 ms**), and installs **zero** kernel drivers.
-  - **Benefit:** Spot thermal throttling or memory bottlenecks instantly without slowing down your PC or triggering anti-cheat driver blocks.
+  - Displays CPU usage & temp, System RAM (`GB / GB`), GPU usage & temp, and GPU VRAM (`GB / GB`) across NVIDIA, AMD, and Intel GPUs — with steady alignment even for 2-digit VRAM cards (e.g. `14 / 32 GB`) and 100+ GB RAM PCs (`24 / 128 GB`).
+  - Loads only the GPU backend your system actually uses (skipping `dxgi.dll` on NVIDIA systems to save ~2–4 MB of RAM), throttles temperature polling to once per second (**1,000 ms**), and installs **zero** kernel drivers — letting you spot thermal throttling or memory bottlenecks instantly without slowing down your PC or triggering anti-cheat driver blocks.
 
 - **Clean, Click-Through Gaming HUD Overlay**
-  - **Feature:** Always-on-top transparent overlay with a 2× large color-coded FPS readout, independent **Zoom (`1.0x–4.0x`, `0.1x` step)** and **Background Opacity (`0%–100%`, `5%` step)**, corner anchor presets or drag-to-move (`Pos X/Y`), and instant **`Ctrl + Shift + O`** toggle.
-  - **Advantage:** Only redraws when a visible number actually changes, caches its rounded backdrop and fonts in memory, uses a fixed 16-entry stack buffer instead of per-frame heap allocations, and frees its drawing surfaces the moment you hide it.
-  - **Benefit:** Crisp, distraction-free stats that never block mouse clicks, never jitter in width, and leave your frame rate untouched.
+  - Always-on-top transparent overlay with a 2× large color-coded FPS readout, independent **Zoom (`1.0x–4.0x`, `0.1x` step)** and **Background Opacity (`0%–100%`, `5%` step)**, corner anchor presets or drag-to-move (`Pos X/Y`), and instant **`Ctrl + Shift + O`** toggle.
+  - Redraws only when a visible number actually changes, caches its rounded backdrop and fonts, uses a fixed 16-entry stack buffer with zero per-frame heap allocations, and frees its drawing surfaces the moment you hide it — delivering crisp, distraction-free stats that never block mouse clicks, never jitter in width, and leave your frame rate untouched.
 
 - **Portable Single-File App & Quiet System Tray**
-  - **Feature:** Runs directly from a single sub-400 KB `.exe` with a clean Windows 11 Options window, optional **Start Minimized** and **Run at Windows Startup**, and automatic settings persistence.
-  - **Advantage:** No installer, no background updater, no internet traffic, and tray tooltip updates are throttled to every **2,500 ms** so it stays invisible to Windows Explorer.
-  - **Benefit:** Drop it in any folder, set it up once in seconds, and forget it's running — delete the `.exe` anytime to leave zero clutter behind.
+  - Runs directly from a single sub-400 KB `.exe` with a clean Windows 11 Options window, optional **Start Minimized** and **Run at Windows Startup**, and automatic settings persistence.
+  - No installer, no background updater, no internet traffic, and tray tooltip updates are throttled to every **2,500 ms** — drop it in any folder, configure it once in seconds, and delete the `.exe` anytime to leave zero clutter behind.
 
 ## Building
 
