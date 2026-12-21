@@ -9,7 +9,7 @@ An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware te
 ## Features
 
 ### How Lightweight Is It?
-Built natively in C++20 directly on standard Windows APIs — a single portable `.exe` with no external runtimes, installers, or background services.
+Built natively in C++20 directly on standard Windows APIs — a single portable `.exe` with no Electron/Chromium UI, no .NET runtime, and no background service or installer.
 
 | Metric | Just a FPS monitor | Afterburner + RTSS |
 |---|---|---|
