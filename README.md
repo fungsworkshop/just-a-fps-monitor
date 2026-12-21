@@ -14,6 +14,7 @@ Built directly on native Windows APIs in C++20 — **no Electron, no Chromium/We
 | Metric | Just a FPS monitor | Typical Overlay Suites |
 |---|---|---|
 | **Download / Binary Size** | **320 KB** *(MSVC)* – **375 KB** *(MinGW)*, single `.exe` | 80 – 300+ MB |
+| **Typical RAM Usage** | **~4 – 10 MB** *(Private Working Set; drops further when hidden)* | 100 – 400+ MB |
 | **External Dependencies** | **0** *(uses only 10 built-in Windows DLLs)* | Runtimes, helpers, updaters |
 | **Background Drivers / Services** | **0** *(100% portable, zero install)* | 1 – 3 services / kernel drivers |
 | **Worker Thread Stacks** | **256 KB** each *(4× smaller than Windows' 1 MB default)* | Dozens of threads (10+ MB stacks) |
