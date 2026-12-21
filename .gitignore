@@ -1,0 +1,9 @@
+/build/
+*.o
+*.obj
+*.res
+*.pdb
+*.log
+*.zip
+*.exe
+!dist/just-a-fps-monitor.exe

@@ -1,0 +1,186 @@
+#include "metrics.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+namespace jfps {
+
+namespace {
+
+constexpr Rgb COL_FPS       {102, 255, 136};
+constexpr Rgb COL_FPS_LOW   {255, 196,  77};
+constexpr Rgb COL_FPS_CRIT  {255,  92,  92};
+constexpr Rgb COL_CPU       { 94, 209, 255};
+constexpr Rgb COL_RAM       {186, 148, 255};
+constexpr Rgb COL_GPU       {130, 232, 118};
+constexpr Rgb COL_VAL       {238, 242, 247};
+constexpr Rgb COL_DIM       {150, 160, 174};
+constexpr Rgb COL_TEMP_WARM {255, 196,  77};
+constexpr Rgb COL_TEMP_HOT  {255,  88,  88};
+
+Rgb temp_color(std::optional<int32_t> temp_c) {
+    if (!temp_c.has_value()) return COL_DIM;
+    if (*temp_c >= 85) return COL_TEMP_HOT;
+    if (*temp_c >= 75) return COL_TEMP_WARM;
+    return COL_VAL;
+}
+
+Rgb fps_value_color(std::optional<uint32_t> fps) {
+    if (!fps.has_value()) return COL_DIM;
+    if (*fps < 30) return COL_FPS_CRIT;
+    if (*fps < 55) return COL_FPS_LOW;
+    return COL_FPS;
+}
+
+uint32_t round_u32(float v) {
+    if (!std::isfinite(v) || v <= 0.0f) return 0;
+    return static_cast<uint32_t>(std::lround(v));
+}
+
+} // namespace
+
+HudKey HudKey::from_snapshot(const AppConfig& cfg, const MetricsSnapshot& m) {
+    HudKey k;
+    k.show_mask = static_cast<uint8_t>(
+        (cfg.show_fps ? 1u : 0u) |
+        ((cfg.show_cpu_usage ? 1u : 0u) << 1) |
+        ((cfg.show_cpu_temp ? 1u : 0u) << 2) |
+        ((cfg.show_sys_ram ? 1u : 0u) << 3) |
+        ((cfg.show_gpu_usage ? 1u : 0u) << 4) |
+        ((cfg.show_gpu_vram ? 1u : 0u) << 5) |
+        ((cfg.show_gpu_temp ? 1u : 0u) << 6));
+
+    if (cfg.show_fps && m.fps.has_value() && *m.fps > 0.0f) {
+        k.fps = round_u32(*m.fps);
+    }
+    if (cfg.show_cpu_usage) {
+        k.cpu_pct = round_u32(std::clamp(m.cpu_usage_pct, 0.0f, 100.0f));
+    }
+    if (cfg.show_cpu_temp && m.cpu_temp_c.has_value()) {
+        k.cpu_temp = static_cast<int32_t>(std::lround(*m.cpu_temp_c));
+    }
+    if (cfg.show_sys_ram && m.ram_total_gb > 0.0f) {
+        k.ram_used  = round_u32(m.ram_used_gb);
+        k.ram_total = round_u32(m.ram_total_gb);
+    }
+    if (cfg.show_gpu_usage && m.gpu_usage_pct.has_value()) {
+        k.gpu_pct = round_u32(std::clamp(*m.gpu_usage_pct, 0.0f, 100.0f));
+    }
+    if (cfg.show_gpu_vram && m.vram_total_gb.has_value() && *m.vram_total_gb > 0.0f) {
+        k.vram_total = round_u32(*m.vram_total_gb);
+        if (m.vram_used_gb.has_value()) {
+            k.vram_used = round_u32(*m.vram_used_gb);
+        }
+    }
+    if (cfg.show_gpu_temp && m.gpu_temp_c.has_value()) {
+        k.gpu_temp = static_cast<int32_t>(std::lround(*m.gpu_temp_c));
+    }
+    return k;
+}
+
+OverlayLayout build_overlay_layout(const AppConfig& cfg, const MetricsSnapshot& m) {
+    return build_overlay_layout(cfg, HudKey::from_snapshot(cfg, m));
+}
+
+OverlayLayout build_overlay_layout(const AppConfig& cfg, const HudKey& key) {
+    OverlayLayout out;
+
+    if (cfg.show_fps) {
+        FpsHeader h;
+        if (key.fps.has_value()) {
+            h.value = std::to_string(*key.fps);
+        } else {
+            h.value = "--";
+        }
+        h.value_color = fps_value_color(key.fps);
+        h.tag_color   = COL_FPS;
+        out.fps       = std::move(h);
+    }
+
+    out.rows.reserve(4);
+    char buf[32];
+
+    if (cfg.show_cpu_usage || cfg.show_cpu_temp) {
+        StatRow row;
+        row.label = "CPU";
+        row.label_color = COL_CPU;
+        if (cfg.show_cpu_usage) {
+            std::snprintf(buf, sizeof(buf), "%3u%%", key.cpu_pct);
+            row.spans.push_back({buf, COL_VAL});
+        }
+        if (cfg.show_cpu_temp) {
+            const char* prefix = cfg.show_cpu_usage ? "  " : "";
+            if (key.cpu_temp.has_value()) {
+                std::snprintf(buf, sizeof(buf), "%s%2d\xC2\xB0" "C", prefix, *key.cpu_temp);
+            } else {
+                std::snprintf(buf, sizeof(buf), "%sN/A", prefix);
+            }
+            row.spans.push_back({buf, temp_color(key.cpu_temp)});
+        }
+        out.rows.push_back(std::move(row));
+    }
+
+    const int ram_w  = (key.ram_total >= 100) ? 3 : 2;
+    const int vram_w = (key.vram_total.has_value() && *key.vram_total >= 100) ? 3 : 2;
+    const int mem_w  = std::max(ram_w, vram_w);
+
+    if (cfg.show_sys_ram) {
+        StatRow row;
+        row.label = "RAM";
+        row.label_color = COL_RAM;
+        if (key.ram_total > 0) {
+            std::snprintf(buf, sizeof(buf), "%*u / %*u GB", mem_w, key.ram_used, mem_w, key.ram_total);
+            row.spans.push_back({buf, COL_VAL});
+        } else {
+            row.spans.push_back({"N/A", COL_DIM});
+        }
+        out.rows.push_back(std::move(row));
+    }
+
+    if (cfg.show_gpu_usage || cfg.show_gpu_temp) {
+        StatRow row;
+        row.label = "GPU";
+        row.label_color = COL_GPU;
+        if (cfg.show_gpu_usage) {
+            if (key.gpu_pct.has_value()) {
+                std::snprintf(buf, sizeof(buf), "%3u%%", *key.gpu_pct);
+                row.spans.push_back({buf, COL_VAL});
+            } else {
+                row.spans.push_back({"N/A", COL_DIM});
+            }
+        }
+        if (cfg.show_gpu_temp) {
+            const char* prefix = cfg.show_gpu_usage ? "  " : "";
+            if (key.gpu_temp.has_value()) {
+                std::snprintf(buf, sizeof(buf), "%s%2d\xC2\xB0" "C", prefix, *key.gpu_temp);
+            } else {
+                std::snprintf(buf, sizeof(buf), "%sN/A", prefix);
+            }
+            row.spans.push_back({buf, temp_color(key.gpu_temp)});
+        }
+        out.rows.push_back(std::move(row));
+    }
+
+    if (cfg.show_gpu_vram) {
+        StatRow row;
+        row.label = "VRAM";
+        row.label_color = COL_GPU;
+        if (key.vram_total.has_value()) {
+            if (key.vram_used.has_value()) {
+                std::snprintf(buf, sizeof(buf), "%*u / %*u GB", mem_w, *key.vram_used, mem_w, *key.vram_total);
+                row.spans.push_back({buf, COL_VAL});
+            } else {
+                std::snprintf(buf, sizeof(buf), "%*s / %*u GB", mem_w, "--", mem_w, *key.vram_total);
+                row.spans.push_back({buf, COL_DIM});
+            }
+        } else {
+            row.spans.push_back({"N/A", COL_DIM});
+        }
+        out.rows.push_back(std::move(row));
+    }
+
+    return out;
+}
+
+} // namespace jfps

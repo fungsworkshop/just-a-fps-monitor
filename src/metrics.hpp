@@ -1,0 +1,96 @@
+#pragma once
+
+#include "config.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace jfps {
+
+enum class FpsEngine : uint8_t {
+    Etw,
+    DwmFallback,
+    Idle,
+};
+
+inline const wchar_t* fps_engine_description(FpsEngine e) {
+    switch (e) {
+        case FpsEngine::Etw:         return L"ETW Present Trace (DirectX/Vulkan)";
+        case FpsEngine::DwmFallback: return L"DWM Fallback (Elevate for game FPS)";
+        case FpsEngine::Idle:        return L"Initializing...";
+    }
+    return L"Initializing...";
+}
+
+/// Zero-allocation trivially copyable telemetry snapshot.
+struct MetricsSnapshot {
+    std::optional<float> fps;
+    FpsEngine            fps_engine = FpsEngine::Idle;
+
+    float                cpu_usage_pct = 0.0f;
+    std::optional<float> cpu_temp_c;
+
+    float ram_used_gb  = 0.0f;
+    float ram_total_gb = 0.0f;
+
+    std::optional<float> gpu_usage_pct;
+    std::optional<float> vram_used_gb;
+    std::optional<float> vram_total_gb;
+    std::optional<float> gpu_temp_c;
+};
+
+struct Rgb {
+    uint8_t r = 0;
+    uint8_t g = 0;
+    uint8_t b = 0;
+
+    bool operator==(const Rgb& o) const = default;
+};
+
+struct MetricSpan {
+    std::string text;
+    Rgb         color;
+};
+
+struct StatRow {
+    const char*             label = "";
+    Rgb                     label_color;
+    std::vector<MetricSpan> spans;
+};
+
+struct FpsHeader {
+    std::string value;
+    Rgb         value_color;
+    Rgb         tag_color;
+};
+
+struct OverlayLayout {
+    std::optional<FpsHeader> fps;
+    std::vector<StatRow>     rows;
+};
+
+/// Zero-allocation stack fingerprint of visible rounded HUD values for early dirty-checking.
+struct HudKey {
+    uint8_t                 show_mask = 0;
+    std::optional<uint32_t> fps;
+    uint32_t                cpu_pct = 0;
+    std::optional<int32_t>  cpu_temp;
+    uint32_t                ram_used = 0;
+    uint32_t                ram_total = 0;
+    std::optional<uint32_t> gpu_pct;
+    std::optional<uint32_t> vram_used;
+    std::optional<uint32_t> vram_total;
+    std::optional<int32_t>  gpu_temp;
+
+    bool operator==(const HudKey& o) const = default;
+
+    static HudKey from_snapshot(const AppConfig& cfg, const MetricsSnapshot& m);
+};
+
+/// Build the tidy HUD layout with 2x hero FPS and rounded, column-aligned hardware rows.
+OverlayLayout build_overlay_layout(const AppConfig& cfg, const HudKey& key);
+OverlayLayout build_overlay_layout(const AppConfig& cfg, const MetricsSnapshot& m);
+
+} // namespace jfps
