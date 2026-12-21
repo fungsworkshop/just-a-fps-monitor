@@ -79,13 +79,4 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmd_line, int) {
     if (mutex) CloseHandle(mutex);
     return 0;
 }
-#else
-#include <cstdio>
-
-int main() {
-    std::fprintf(stderr,
-        "Just a FPS monitor is a native Windows application (Win32 API / Registry / Systray / ETW).\n"
-        "Cross-compile on Linux with: make windows\n");
-    return 0;
-}
 #endif
