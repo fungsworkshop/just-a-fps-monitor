@@ -4,8 +4,8 @@
 1 24 "app.manifest"
 
 1 VERSIONINFO
-FILEVERSION APP_VER_MAJOR, APP_VER_MINOR, APP_VER_PATCH, APP_VER_BUILD
-PRODUCTVERSION APP_VER_MAJOR, APP_VER_MINOR, APP_VER_PATCH, APP_VER_BUILD
+FILEVERSION APP_VER_MAJOR, APP_VER_MINOR, APP_VER_PATCH, 0
+PRODUCTVERSION APP_VER_MAJOR, APP_VER_MINOR, APP_VER_PATCH, 0
 FILEFLAGSMASK 0x3fL
 FILEFLAGS 0x0L
 FILEOS 0x00040004L
@@ -23,7 +23,7 @@ BEGIN
             VALUE "LegalCopyright", "Copyright (c) 2026 fungsworkshop\0"
             VALUE "OriginalFilename", "just-a-fps-monitor.exe\0"
             VALUE "ProductName", APP_NAME "\0"
-            VALUE "ProductVersion", APP_PRODUCT_VER_STR "\0"
+            VALUE "ProductVersion", APP_VER_STR "\0"
         END
     END
     BLOCK "VarFileInfo"
