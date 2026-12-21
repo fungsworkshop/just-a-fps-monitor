@@ -11,7 +11,7 @@ An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware te
 ### How Lightweight Is It?
 Built directly on native Windows APIs in C++20 — **no Electron, no Chromium/WebView2, no .NET runtime, and no background installer services**.
 
-| Metric | Just a FPS monitor | MSI Afterburner + RTSS |
+| Metric | Just a FPS monitor | Afterburner + RTSS |
 |---|---|---|
 | **Binary / Install Size** | **320 KB** *(MSVC)* – **375 KB** *(MinGW)*, single `.exe` | ~50 – 100 MB installed *(two apps)* |
 | **Typical RAM Usage** | **~4 – 10 MB** *(Private Working Set; drops when hidden)* | ~20 – 50 MB *(combined)* |
