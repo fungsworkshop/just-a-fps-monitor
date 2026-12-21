@@ -1,48 +1,58 @@
 # Just a FPS monitor
 
-An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware telemetry monitor written in **C++20** (pure Win32 API + GDI + Common Controls v6) — **99–205 KB single `.exe`**, **~2–10 MB RAM**.
+A tiny, portable Windows real-time FPS & hardware monitor — **99 KB single `.exe`**, **~2–10 MB RAM**, zero installation.
 
 ## Download
 
-- **[Download `just-a-fps-monitor.exe` — v0.9 (Windows x64)](https://github.com/fungsworkshop/just-a-fps-monitor/raw/main/dist/just-a-fps-monitor.exe)** — standalone native Windows executable (zero external DLLs or runtime installers required; [view file in repo](dist/just-a-fps-monitor.exe)).
+- **[Download `just-a-fps-monitor.exe` — v0.9 (Windows 10/11 x64, 99 KB)](https://github.com/fungsworkshop/just-a-fps-monitor/raw/main/dist/just-a-fps-monitor.exe)** — single portable file, no installer or extra runtimes needed ([view all releases](https://github.com/fungsworkshop/just-a-fps-monitor/releases)).
+
+### Quick Start
+1. Double-click `just-a-fps-monitor.exe` — no installation required.
+2. If you see **Enable Game FPS** in the status box, click it once to grant Windows' built-in frame-monitoring permission (you won't get repeated Admin popups afterward).
+3. Check the stats you want to see, press **`Ctrl + Shift + O`** anytime to show or hide the overlay, or click **Minimize to Tray**.
 
 ## Features
 
 ### How Lightweight Is It?
-Built natively in C++20 directly on standard Windows APIs with zero C++ STL runtime bloat — a single portable `.exe` with no Electron/Chromium UI, no .NET runtime, and no background service or installer.
+Built natively for Windows as one tiny portable `.exe` — no Electron/Chromium browser engine, no .NET runtime, and no background installer services.
 
 | Metric | Just a FPS monitor | Afterburner + RTSS |
 |---|---|---|
-| **Binary / Install Size** | **99 KB** *(MinGW)* – **205 KB** *(MSVC `/MT`)*, single `.exe` | ~50 – 100 MB installed *(two apps)* |
-| **Typical RAM Usage** | **~2 – 10 MB** *(~2 MB FPS-only; scales with active sensors)* | ~20 – 50 MB *(combined)* |
-| **Running Processes** | **1** *(EcoQoS E-cores, low memory priority, 8 KB FPS ring)* | **2** *(Afterburner + RTSS hook server)* |
-| **Dependencies & Install** | **0** external deps *(7 built-in Windows DLLs, 100% portable)* | Installer + VC++ runtime + plugins |
-| **Game Hooking / Drivers** | **None** *(read-only ETW, zero kernel drivers)* | Installs kernel driver + injects DirectX/Vulkan hooks |
-| **Idle / Hidden Overhead** | Auto-throttles to **2,000 ms**, pauses FPS trace, frees buffers | Keeps RTSS hook server & sensor polling running |
+| **File / Install Size** | **99 KB** single `.exe` *(205 KB Visual Studio build)* | ~50 – 100 MB installed *(two apps)* |
+| **Typical RAM Usage** | **~2 – 10 MB** *(~2 MB FPS-only; scales with enabled sensors)* | ~20 – 50 MB *(combined)* |
+| **Background Processes** | **1** *(runs on Efficiency cores with low RAM priority)* | **2** *(Afterburner + RTSS hook server)* |
+| **Setup & Dependencies** | **None** *(100% portable, no installer or extra downloads)* | Installer + VC++ runtime + plugins |
+| **Game Hooking / Drivers** | **None** *(reads Windows frame events safely, no kernel drivers)* | Installs kernel driver + injects into games |
+| **When Overlay Is Hidden** | Pauses FPS tracking & frees overlay memory automatically | Keeps hook server & sensor polling running |
 
 - **Anti-Cheat Safe Real-Time Game FPS, 1% Low & Frame Time**
-  - Tracks DirectX 9/11/12 and Vulkan frame rates passively through Windows' built-in Event Tracing (`ETW`), with optional **1% Low FPS** and **Frame Time (`ms`)** readouts — all with zero DLL injection or game hooking.
-  - Never touches game files, memory, or graphics hooks, and needs only a one-click **Enable Game FPS** permission once (adding your account to Windows' `Performance Log Users` group so you never get repeated Admin popups) — giving you true in-game FPS, stutter visibility (`1% Low`), and frame pacing (`ms`) with full peace of mind in competitive online games.
+  - Tracks real in-game FPS across DirectX 9/11/12 and Vulkan games using Windows' built-in frame events instead of modifying or injecting into your game, with optional **1% Low FPS** (highlights stutters) and **Frame Time (`ms`)** (shows frame smoothness).
+  - Never touches game files or memory and only asks for one-time **Enable Game FPS** permission once — giving you accurate in-game FPS and stutter visibility in competitive online games with peace of mind.
 
-- **Essential Hardware Telemetry (CPU, GPU, RAM, VRAM & Temps)**
-  - Displays CPU usage & temp, System RAM (`GB / GB`), GPU usage & temp, and GPU VRAM (`GB / GB`) across NVIDIA, AMD, and Intel GPUs — with steady alignment even for 2-digit VRAM cards (e.g. `14 / 32 GB`) and 100+ GB RAM PCs (`24 / 128 GB`).
-  - Lazy-loads telemetry DLLs (`nvml.dll`, `dxgi.dll`, `atiadlxx.dll`, `pdh.dll`, `ole32.dll`, `oleaut32.dll`) only when their metrics are checked — unloading GPU backends when unchecked, throttling temperature polling to once per second (**1,000 ms**), opting into Windows Efficiency Mode (**EcoQoS** E-cores + low memory priority), and installing **zero** kernel drivers so games keep P-cores and RAM priority.
+- **CPU, GPU, RAM, VRAM & Temperatures at a Glance**
+  - Displays CPU usage & temperature, GPU usage & temperature, GPU memory (VRAM), and System RAM across NVIDIA, AMD, and Intel graphics cards with clean, steady number alignment.
+  - Only turns on the hardware sensors you actually check (unloading GPU monitoring completely if you only want FPS), runs on Windows Efficiency cores with low memory priority, and installs zero kernel drivers — so your games keep full CPU and RAM priority.
 
-- **Clean, Click-Through Multi-Monitor HUD Overlay**
-  - Always-on-top transparent overlay with a 2× large color-coded FPS readout, optional `1% Low` / `ms` sub-row, independent **Zoom (`1.0x–4.0x`, `0.1x` step)** and **Background Opacity (`0%–100%`, `5%` step)**, **Multi-Monitor Anchoring** (`Primary Monitor`, `Follow Active Game`, or any specific display) with corner presets or drag-to-move (`Pos X/Y`), and instant **`Ctrl + Shift + O`** toggle.
-  - Redraws only when a visible number actually changes, caches its rounded backdrop and fonts, uses a 100% stack-allocated layout and 20-entry draw buffer with zero per-frame heap allocations, and frees its drawing surfaces the moment you hide it — delivering crisp, distraction-free stats that never block mouse clicks, never jitter in width, and leave your frame rate untouched.
+- **Clean, Click-Through Multi-Monitor Overlay**
+  - Stays neatly on top of borderless and windowed-fullscreen games without ever blocking mouse clicks, with a large color-coded FPS readout, optional `1% Low` / `ms` line, adjustable **Zoom (`1.0x–4.0x`)** and **Background Opacity (`0%–100%`)**, and an instant **`Ctrl + Shift + O`** toggle.
+  - Anchor the overlay to any corner on your **Primary Monitor**, a specific display, or **Follow Active Game** automatically across multiple monitors — or unlock and drag it anywhere — while only redrawing when a visible number changes so your frame rate stays untouched.
 
-- **Portable Single-File App & Quiet System Tray**
-  - Runs directly from a single **99 KB** `.exe` with a clean Windows 11 Options window, optional **Start Minimized** and **Run at Windows Startup**, and automatic settings persistence.
-  - No installer, no background updater, no internet traffic, and tray tooltip updates are throttled to every **2,500 ms** — drop it in any folder, configure it once in seconds, and delete the `.exe` anytime to leave zero clutter behind.
+- **Tiny 99 KB Portable App & Quiet System Tray**
+  - Everything lives inside one **99 KB** `.exe` with a clean Windows 11 Options window, optional **Start Minimized to Tray** and **Run at Windows Startup**, and automatic settings saving.
+  - No installer, no background updaters, and zero internet traffic — drop it in any folder, set it up once in seconds, and delete the `.exe` anytime to leave nothing behind.
 
-## Building
+## Uninstallation
+Just a FPS monitor is a portable single-file executable and does not install system services or drivers. To uninstall:
+1. Exit the application from the system tray and delete `just-a-fps-monitor.exe`.
+2. *(Optional)* Delete the saved settings registry key `HKCU\Software\JustAFpsMonitor` (and uncheck **Run at Windows Startup** first if you enabled it).
 
-### On Windows (One-Click)
+## Building from Source (For Developers)
+
+### On Windows
 ```bat
 build.bat
 ```
-Works with either **MinGW-w64 (`g++`)** or **Visual Studio MSVC (`cl.exe`)**, or via CMake:
+Works with either **MinGW-w64 (`g++`/`gcc`)** or **Visual Studio MSVC (`cl.exe`)**, or via CMake:
 ```powershell
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
@@ -51,16 +61,11 @@ cmake --build build --config Release
 ### Cross-Compiling on Linux (MinGW-w64)
 ```bash
 make test     # Run C++20 unit tests on host
-make windows  # Cross-compile static Windows x64 dist/just-a-fps-monitor.exe
+make windows  # Build 99 KB Windows x64 dist/just-a-fps-monitor.exe
 ```
 
-## Command-Line Flags
+### Command-Line Flags
 - `--minimized` / `-m`: Start minimized directly to the system tray.
-
-## Uninstallation
-Just a FPS monitor is a portable single-file executable and does not install system services or drivers. To uninstall:
-1. Exit the application from the system tray and delete `just-a-fps-monitor.exe`.
-2. *(Optional)* Delete the saved settings registry key `HKCU\Software\JustAFpsMonitor` (and remove any startup entry if you enabled **Start with Windows**).
 
 ## Code signing policy
 Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
