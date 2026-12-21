@@ -14,6 +14,7 @@ namespace jfps {
 namespace {
 
 constexpr uint64_t WINDOW_NS             = 1000000000ULL;
+constexpr uint64_t LOW1_WINDOW_NS        = 2000000000ULL;
 constexpr uint64_t STALE_TIMEOUT_NS      = 2200000000ULL;
 constexpr uint64_t MIN_FRAME_DELTA_NS    = 250000ULL;
 constexpr uint64_t MIN_SPAN_FOR_RATE_NS  = 150000000ULL;
@@ -41,27 +42,38 @@ void FpsCalculator::record_frame(uint64_t ts_ns) {
     }
 }
 
-std::optional<float> FpsCalculator::compute(uint64_t now_ns) {
-    if (count_ == 0) return std::nullopt;
+FpsStats FpsCalculator::compute_stats(uint64_t now_ns, bool include_1pct_low) {
+    FpsStats out;
+    if (count_ == 0) return out;
     const uint64_t last = ring_[(head_ + count_ - 1) & RING_MASK];
     if (now_ns > last && (now_ns - last) > STALE_TIMEOUT_NS) {
         clear();
-        return std::nullopt;
+        return out;
     }
 
-    const uint64_t cutoff = (last > WINDOW_NS) ? (last - WINDOW_NS) : 0;
-    while (count_ > 0 && ring_[head_] < cutoff) {
+    // Retain up to 2s of history in the ring buffer for stable 1% Low calculations.
+    const uint64_t retain_cutoff = (last > LOW1_WINDOW_NS) ? (last - LOW1_WINDOW_NS) : 0;
+    while (count_ > 0 && ring_[head_] < retain_cutoff) {
         head_ = (head_ + 1) & RING_MASK;
         --count_;
     }
 
-    if (count_ < 2) return std::nullopt;
+    if (count_ < 2) return out;
 
-    const uint64_t first = ring_[head_];
+    // Average FPS over the trailing 1s window.
+    const uint64_t avg_cutoff = (last > WINDOW_NS) ? (last - WINDOW_NS) : 0;
+    size_t avg_start = 0;
+    while (avg_start < count_ && ring_[(head_ + avg_start) & RING_MASK] < avg_cutoff) {
+        ++avg_start;
+    }
+    const size_t avg_count = count_ - avg_start;
+    if (avg_count < 2) return out;
+
+    const uint64_t first = ring_[(head_ + avg_start) & RING_MASK];
     const uint64_t span_ns = (last > first) ? (last - first) : 0;
-    if (span_ns == 0) return std::nullopt;
+    if (span_ns == 0) return out;
 
-    const double intervals = static_cast<double>(count_ - 1);
+    const double intervals = static_cast<double>(avg_count - 1);
     const uint64_t idle_gap_ns = (now_ns > last) ? (now_ns - last) : 0;
 
     uint64_t denom_ns = 0;
@@ -70,10 +82,43 @@ std::optional<float> FpsCalculator::compute(uint64_t now_ns) {
     } else if (idle_gap_ns > 250000000ULL) {
         denom_ns = std::min<uint64_t>(span_ns + idle_gap_ns, WINDOW_NS);
     } else {
-        return std::nullopt;
+        return out;
     }
 
-    return static_cast<float>((intervals * 1000000000.0) / static_cast<double>(denom_ns));
+    const float avg_fps = static_cast<float>((intervals * 1000000000.0) / static_cast<double>(denom_ns));
+    if (avg_fps <= 0.0f) return out;
+
+    out.fps           = avg_fps;
+    out.frame_time_ms = 1000.0f / avg_fps;
+
+    if (include_1pct_low && count_ >= 11) {
+        uint64_t deltas[MAX_STORED_FRAMES];
+        size_t m = 0;
+        uint64_t prev_ts = ring_[head_];
+        for (size_t i = 1; i < count_; ++i) {
+            const uint64_t ts = ring_[(head_ + i) & RING_MASK];
+            if (ts > prev_ts) {
+                deltas[m++] = ts - prev_ts;
+            }
+            prev_ts = ts;
+        }
+        if (m >= 10) {
+            const size_t k = std::max<size_t>(1, m / 100);
+            const size_t split = m - k;
+            std::nth_element(deltas, deltas + split, deltas + m);
+            double slow_sum_ns = 0.0;
+            for (size_t i = split; i < m; ++i) {
+                slow_sum_ns += static_cast<double>(deltas[i]);
+            }
+            const double avg_slow_ns = slow_sum_ns / static_cast<double>(k);
+            if (avg_slow_ns > 0.0) {
+                const float low1 = static_cast<float>(1000000000.0 / avg_slow_ns);
+                out.fps_1pct_low = std::min(low1, avg_fps);
+            }
+        }
+    }
+
+    return out;
 }
 
 #ifdef _WIN32
@@ -157,13 +202,12 @@ struct PidFrameTracker {
         fallback_calc.record_frame(ts_ns);
     }
 
-    std::optional<float> compute(uint64_t now_ns) {
-        std::optional<float> best;
+    FpsStats compute(uint64_t now_ns, bool include_1pct_low) {
+        FpsStats best;
         for (auto& [sc, calc] : swapchains) {
-            if (auto fps = calc.compute(now_ns)) {
-                if (!best.has_value() || *fps > *best) {
-                    best = fps;
-                }
+            FpsStats st = calc.compute_stats(now_ns, include_1pct_low);
+            if (st.fps.has_value() && (!best.fps.has_value() || *st.fps > *best.fps)) {
+                best = st;
             }
         }
         swapchains.erase(
@@ -171,8 +215,8 @@ struct PidFrameTracker {
                            [](const auto& p) { return p.second.empty(); }),
             swapchains.end());
 
-        if (best.has_value()) return best;
-        return fallback_calc.compute(now_ns);
+        if (best.fps.has_value()) return best;
+        return fallback_calc.compute_stats(now_ns, include_1pct_low);
     }
 };
 
@@ -361,17 +405,17 @@ void FpsMonitor::refresh_foreground_pid() const {
     }
 }
 
-std::pair<std::optional<float>, FpsEngine> FpsMonitor::sample() {
+std::pair<FpsStats, FpsEngine> FpsMonitor::sample(bool include_1pct_low) {
     if (engine_ == FpsEngine::Etw) {
         refresh_foreground_pid();
         SharedEtwState& st = etw_state();
         const uint64_t now = st.now_ns();
         AcquireSRWLockExclusive(&st.lock);
-        auto fps = st.tracker.compute(now);
+        FpsStats stats = st.tracker.compute(now, include_1pct_low);
         ReleaseSRWLockExclusive(&st.lock);
-        return {fps, FpsEngine::Etw};
+        return {stats, FpsEngine::Etw};
     }
-    return {std::nullopt, engine_};
+    return {FpsStats{}, engine_};
 }
 
 void FpsMonitor::pause() {

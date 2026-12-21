@@ -14,6 +14,12 @@
 
 namespace jfps {
 
+struct FpsStats {
+    std::optional<float> fps;
+    std::optional<float> fps_1pct_low;
+    std::optional<float> frame_time_ms;
+};
+
 /// Sliding-window frame timestamp calculator driven by kernel QPC timestamps.
 /// Uses a fixed-capacity power-of-2 ring buffer (allocated lazily once) to avoid
 /// per-frame heap allocations inside the real-time ETW callback.
@@ -28,7 +34,8 @@ public:
     bool empty() const { return count_ == 0; }
 
     void record_frame(uint64_t ts_ns);
-    std::optional<float> compute(uint64_t now_ns);
+    FpsStats compute_stats(uint64_t now_ns, bool include_1pct_low = false);
+    std::optional<float> compute(uint64_t now_ns) { return compute_stats(now_ns, false).fps; }
 
 private:
     std::vector<uint64_t> ring_;
@@ -47,7 +54,7 @@ public:
     FpsMonitor& operator=(const FpsMonitor&) = delete;
 
     FpsEngine engine() const { return engine_; }
-    std::pair<std::optional<float>, FpsEngine> sample();
+    std::pair<FpsStats, FpsEngine> sample(bool include_1pct_low = false);
     void pause();
     void shutdown();
 

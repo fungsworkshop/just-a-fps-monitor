@@ -46,6 +46,7 @@ struct WorkerShared {
     std::atomic<uint32_t> refresh_ms{500};
     std::atomic<bool>  overlay_active{true};
     std::atomic<bool>  need_fps{true};
+    std::atomic<bool>  need_fps_1pct_low{false};
     std::atomic<bool>  need_cpu_temp{true};
     std::atomic<bool>  need_gpu{true};
 
@@ -95,13 +96,16 @@ std::pair<MetricsSnapshot, std::wstring> read_latest_metrics() {
 
 void sync_worker_atomics(const AppConfig& cfg) {
     auto& w = ui().worker;
-    const uint32_t prev_ms = w.refresh_ms.exchange(cfg.refresh_ms, std::memory_order_relaxed);
-    const bool active = cfg.overlay_visible && cfg.any_metric_enabled();
-    const bool prev_active = w.overlay_active.exchange(active, std::memory_order_relaxed);
-    w.need_fps.store(cfg.show_fps, std::memory_order_relaxed);
+    const uint32_t prev_ms   = w.refresh_ms.exchange(cfg.refresh_ms, std::memory_order_relaxed);
+    const bool active        = cfg.overlay_visible && cfg.any_metric_enabled();
+    const bool prev_active   = w.overlay_active.exchange(active, std::memory_order_relaxed);
+    const bool want_fps      = cfg.any_fps_metric_enabled();
+    const bool prev_fps      = w.need_fps.exchange(want_fps, std::memory_order_relaxed);
+    const bool prev_1pct_low = w.need_fps_1pct_low.exchange(cfg.show_fps_1pct_low, std::memory_order_relaxed);
     w.need_cpu_temp.store(cfg.show_cpu_temp, std::memory_order_relaxed);
     w.need_gpu.store(cfg.show_gpu_usage || cfg.show_gpu_vram || cfg.show_gpu_temp, std::memory_order_relaxed);
-    if (prev_ms != cfg.refresh_ms || (!prev_active && active)) {
+    if (prev_ms != cfg.refresh_ms || (!prev_active && active) ||
+        (!prev_fps && want_fps) || (!prev_1pct_low && cfg.show_fps_1pct_low)) {
         w.notify();
     }
 }
@@ -133,6 +137,9 @@ void request_enable_game_fps(HWND hwnd) {
 }
 
 void open_options_window(HWND hwnd) {
+    if (ui().has_controls) {
+        ui().controls.refresh_monitor_list(ui().cfg.monitor_target);
+    }
     show_options_window(hwnd);
     auto [snap, gpu] = read_latest_metrics();
     refresh_status_if_visible(hwnd, snap, gpu);
@@ -409,6 +416,8 @@ LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam
 
             switch (id) {
                 case ID_CHK_FPS:
+                case ID_CHK_FPS_1PCT_LOW:
+                case ID_CHK_FRAMETIME:
                 case ID_CHK_CPU_USAGE:
                 case ID_CHK_CPU_TEMP:
                 case ID_CHK_SYS_RAM:
@@ -424,6 +433,26 @@ LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam
                         ui().controls.read_into_config(cfg);
                         ui().cfg = cfg;
                         apply_and_persist(hwnd, cfg, L"Saved");
+                    }
+                    break;
+
+                case ID_CMB_MONITOR:
+                    if (notify == CBN_SELCHANGE && ui().has_controls) {
+                        AppConfig cfg = ui().cfg;
+                        ui().controls.read_into_config(cfg);
+                        if (cfg.anchor_corner == AnchorCorner::Custom) {
+                            cfg.anchor_corner = AnchorCorner::TopLeft;
+                        }
+                        ui().cfg = cfg;
+                        apply_and_persist(hwnd, cfg, L"Saved");
+                        if (ui().overlay) {
+                            auto [ox, oy] = ui().overlay->current_position();
+                            cfg.overlay_x = ox;
+                            cfg.overlay_y = oy;
+                            ui().cfg = cfg;
+                            ui().controls.sync_position_fields(ox, oy, cfg.anchor_corner);
+                            cfg.save();
+                        }
                     }
                     break;
 
@@ -507,6 +536,17 @@ LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam
             return 0;
         }
 
+        case WM_DISPLAYCHANGE: {
+            if (ui().has_controls) {
+                ui().controls.refresh_monitor_list(ui().cfg.monitor_target);
+            }
+            if (ui().overlay) {
+                auto [snap, gpu] = read_latest_metrics();
+                ui().overlay->update(ui().cfg, snap);
+            }
+            return 0;
+        }
+
         case WM_SYSCOMMAND:
             if ((wparam & 0xFFF0u) == SC_MINIMIZE) {
                 apply_edit_hwnd(hwnd, GetFocus(), false);
@@ -556,6 +596,7 @@ DWORD WINAPI telemetry_worker_proc(LPVOID param) {
     for (;;) {
         const bool overlay_active = w.overlay_active.load(std::memory_order_relaxed);
         const bool need_fps       = overlay_active && w.need_fps.load(std::memory_order_relaxed);
+        const bool need_1pct_low  = need_fps && w.need_fps_1pct_low.load(std::memory_order_relaxed);
         const bool need_cpu_temp  = overlay_active && w.need_cpu_temp.load(std::memory_order_relaxed);
         const bool need_gpu       = overlay_active && w.need_gpu.load(std::memory_order_relaxed);
         const bool need_hw_gpu_t  = need_gpu && gpu_mon.needs_hwinfo_temp();
@@ -564,18 +605,20 @@ DWORD WINAPI telemetry_worker_proc(LPVOID param) {
         std::optional<GpuSample> gpu;
         if (need_gpu) gpu = gpu_mon.sample(sys.hwinfo_gpu_temp_c);
 
-        std::optional<float> fps;
+        FpsStats fps_stats;
         FpsEngine engine = fps_mon.engine();
         if (need_fps) {
-            auto sampled = fps_mon.sample();
-            fps    = sampled.first;
-            engine = sampled.second;
+            auto sampled = fps_mon.sample(need_1pct_low);
+            fps_stats = sampled.first;
+            engine    = sampled.second;
         } else {
             fps_mon.pause();
         }
 
         AcquireSRWLockExclusive(&w.metrics_lock);
-        w.metrics.fps           = fps;
+        w.metrics.fps           = fps_stats.fps;
+        w.metrics.fps_1pct_low  = fps_stats.fps_1pct_low;
+        w.metrics.frame_time_ms = fps_stats.frame_time_ms;
         w.metrics.fps_engine    = engine;
         w.metrics.cpu_usage_pct = sys.cpu_usage_pct;
         w.metrics.cpu_temp_c    = sys.cpu_temp_c;

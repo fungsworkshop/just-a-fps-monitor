@@ -2,14 +2,26 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace jfps {
 
 std::wstring utf8_to_wide(std::string_view s);
 std::string  wide_to_utf8(std::wstring_view w);
 std::wstring current_exe_wide();
+
+struct DisplayMonitorInfo {
+    int32_t      index = 1; // 1-based (1 = Primary)
+    RECT         work_rect{};
+    std::wstring label;
+};
+
+std::vector<DisplayMonitorInfo> enumerate_display_monitors();
+RECT resolve_monitor_work_area(int32_t monitor_target, DWORD own_pid, std::optional<RECT>& last_active_work);
 
 class DynLib {
 public:

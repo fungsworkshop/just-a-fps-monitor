@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace jfps {
 
@@ -18,12 +19,15 @@ constexpr WORD ID_CHK_SYS_RAM        = 1004;
 constexpr WORD ID_CHK_GPU_USAGE      = 1005;
 constexpr WORD ID_CHK_GPU_VRAM       = 1006;
 constexpr WORD ID_CHK_GPU_TEMP       = 1007;
+constexpr WORD ID_CHK_FPS_1PCT_LOW   = 1008;
+constexpr WORD ID_CHK_FRAMETIME      = 1009;
 
 constexpr WORD ID_CHK_OVERLAY_VIS    = 1010;
 constexpr WORD ID_CHK_OVERLAY_UNLOCK = 1011;
 constexpr WORD ID_CHK_START_MIN      = 1012;
 constexpr WORD ID_CHK_RUN_STARTUP    = 1013;
 
+constexpr WORD ID_CMB_MONITOR        = 1019;
 constexpr WORD ID_CMB_CORNER         = 1020;
 constexpr WORD ID_CMB_REFRESH        = 1021;
 
@@ -73,6 +77,8 @@ struct OptionsControls {
     HPEN    pen_status     = nullptr;
 
     HWND chk_fps            = nullptr;
+    HWND chk_fps_1pct_low   = nullptr;
+    HWND chk_frametime      = nullptr;
     HWND chk_cpu_usage      = nullptr;
     HWND chk_cpu_temp       = nullptr;
     HWND chk_sys_ram        = nullptr;
@@ -89,6 +95,8 @@ struct OptionsControls {
     HWND trk_bg_opacity     = nullptr;
     HWND edt_bg_opacity     = nullptr;
 
+    HWND cmb_monitor        = nullptr;
+    std::vector<int32_t> monitor_values;
     HWND chk_overlay_unlock = nullptr;
     HWND cmb_corner         = nullptr;
     HWND edt_pos_x          = nullptr;
@@ -104,6 +112,7 @@ struct OptionsControls {
     void paint_window(HWND hwnd) const;
     LRESULT ctl_color(HDC hdc, HWND ctrl) const;
 
+    void refresh_monitor_list(int32_t selected_target);
     void sync_from_config(const AppConfig& cfg) const;
     void sync_zoom_controls(uint32_t zoom_pct) const;
     void sync_zoom_text(uint32_t zoom_pct) const;

@@ -1,6 +1,6 @@
 # Just a FPS monitor
 
-An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware telemetry monitor written in **C++20** (pure Win32 API + GDI + Common Controls v6) — **320–375 KB single `.exe`**, **~4–10 MB RAM**.
+An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware telemetry monitor written in **C++20** (pure Win32 API + GDI + Common Controls v6) — **320–385 KB single `.exe`**, **~4–10 MB RAM**.
 
 ## Download
 
@@ -13,24 +13,24 @@ Built natively in C++20 directly on standard Windows APIs — a single portable 
 
 | Metric | Just a FPS monitor | Afterburner + RTSS |
 |---|---|---|
-| **Binary / Install Size** | **320 KB** *(MSVC)* – **375 KB** *(MinGW)*, single `.exe` | ~50 – 100 MB installed *(two apps)* |
+| **Binary / Install Size** | **320 KB** *(MSVC)* – **385 KB** *(MinGW)*, single `.exe` | ~50 – 100 MB installed *(two apps)* |
 | **Typical RAM Usage** | **~4 – 10 MB** *(Private Working Set; drops when hidden)* | ~20 – 50 MB *(combined)* |
 | **Running Processes** | **1** *(256 KB worker stacks, 8 KB zero-alloc FPS ring buffer)* | **2** *(Afterburner + RTSS hook server)* |
 | **Dependencies & Install** | **0** external deps *(10 built-in Windows DLLs, 100% portable)* | Installer + VC++ runtime + plugins |
 | **Game Hooking / Drivers** | **None** *(read-only ETW, zero kernel drivers)* | Installs kernel driver + injects DirectX/Vulkan hooks |
 | **Idle / Hidden Overhead** | Auto-throttles to **2,000 ms**, pauses FPS trace, frees buffers | Keeps RTSS hook server & sensor polling running |
 
-- **Anti-Cheat Safe Real-Time Game FPS**
-  - Tracks DirectX 9/11/12 and Vulkan frame rates passively through Windows' built-in Event Tracing (`ETW`), with zero DLL injection or game hooking.
-  - Never touches game files, memory, or graphics hooks, and needs only a one-click **Enable Game FPS** permission once (adding your account to Windows' `Performance Log Users` group so you never get repeated Admin popups) — giving you true in-game FPS, even above your monitor's refresh rate, with full peace of mind in competitive online games.
+- **Anti-Cheat Safe Real-Time Game FPS, 1% Low & Frame Time**
+  - Tracks DirectX 9/11/12 and Vulkan frame rates passively through Windows' built-in Event Tracing (`ETW`), with optional **1% Low FPS** and **Frame Time (`ms`)** readouts — all with zero DLL injection or game hooking.
+  - Never touches game files, memory, or graphics hooks, and needs only a one-click **Enable Game FPS** permission once (adding your account to Windows' `Performance Log Users` group so you never get repeated Admin popups) — giving you true in-game FPS, stutter visibility (`1% Low`), and frame pacing (`ms`) with full peace of mind in competitive online games.
 
 - **Essential Hardware Telemetry (CPU, GPU, RAM, VRAM & Temps)**
   - Displays CPU usage & temp, System RAM (`GB / GB`), GPU usage & temp, and GPU VRAM (`GB / GB`) across NVIDIA, AMD, and Intel GPUs — with steady alignment even for 2-digit VRAM cards (e.g. `14 / 32 GB`) and 100+ GB RAM PCs (`24 / 128 GB`).
   - Loads only the GPU backend your system actually uses (skipping `dxgi.dll` on NVIDIA systems to save ~2–4 MB of RAM), throttles temperature polling to once per second (**1,000 ms**), and installs **zero** kernel drivers — letting you spot thermal throttling or memory bottlenecks instantly without slowing down your PC or triggering anti-cheat driver blocks.
 
-- **Clean, Click-Through Gaming HUD Overlay**
-  - Always-on-top transparent overlay with a 2× large color-coded FPS readout, independent **Zoom (`1.0x–4.0x`, `0.1x` step)** and **Background Opacity (`0%–100%`, `5%` step)**, corner anchor presets or drag-to-move (`Pos X/Y`), and instant **`Ctrl + Shift + O`** toggle.
-  - Redraws only when a visible number actually changes, caches its rounded backdrop and fonts, uses a fixed 16-entry stack buffer with zero per-frame heap allocations, and frees its drawing surfaces the moment you hide it — delivering crisp, distraction-free stats that never block mouse clicks, never jitter in width, and leave your frame rate untouched.
+- **Clean, Click-Through Multi-Monitor HUD Overlay**
+  - Always-on-top transparent overlay with a 2× large color-coded FPS readout, optional `1% Low` / `ms` sub-row, independent **Zoom (`1.0x–4.0x`, `0.1x` step)** and **Background Opacity (`0%–100%`, `5%` step)**, **Multi-Monitor Anchoring** (`Primary Monitor`, `Follow Active Game`, or any specific display) with corner presets or drag-to-move (`Pos X/Y`), and instant **`Ctrl + Shift + O`** toggle.
+  - Redraws only when a visible number actually changes, caches its rounded backdrop and fonts, uses a fixed 20-entry stack buffer with zero per-frame heap allocations, and frees its drawing surfaces the moment you hide it — delivering crisp, distraction-free stats that never block mouse clicks, never jitter in width, and leave your frame rate untouched.
 
 - **Portable Single-File App & Quiet System Tray**
   - Runs directly from a single sub-400 KB `.exe` with a clean Windows 11 Options window, optional **Start Minimized** and **Run at Windows Startup**, and automatic settings persistence.

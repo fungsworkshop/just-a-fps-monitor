@@ -48,7 +48,7 @@ add_executable(unit_tests
 )
 if(WIN32)
     target_compile_definitions(unit_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00)
-    target_link_libraries(unit_tests PRIVATE advapi32 shell32)
+    target_link_libraries(unit_tests PRIVATE user32 advapi32 shell32)
 endif()
 if(MSVC)
     target_compile_definitions(unit_tests PRIVATE _CRT_SECURE_NO_WARNINGS)

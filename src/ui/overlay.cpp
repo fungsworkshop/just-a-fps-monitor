@@ -1,6 +1,7 @@
 #include "overlay.hpp"
 
 #ifdef _WIN32
+#include "../win_util.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -359,9 +360,10 @@ std::unique_ptr<OverlayWindow> OverlayWindow::create(HINSTANCE hinstance, HWND o
     g_overlay_locked = cfg.overlay_locked;
 
     auto win = std::unique_ptr<OverlayWindow>(new OverlayWindow());
-    win->hwnd_  = hwnd;
-    win->cur_x_ = cfg.overlay_x;
-    win->cur_y_ = cfg.overlay_y;
+    win->hwnd_    = hwnd;
+    win->own_pid_ = GetCurrentProcessId();
+    win->cur_x_   = cfg.overlay_x;
+    win->cur_y_   = cfg.overlay_y;
 
     const auto sc = ScaledLayout::from_zoom(cfg.zoom_pct);
     win->ensure_fonts(sc.font_px, sc.fps_font_px);
@@ -446,12 +448,15 @@ void OverlayWindow::apply_config(const AppConfig& cfg) {
     }
 }
 
-std::pair<int32_t, int32_t> OverlayWindow::compute_position(const AppConfig& cfg, int32_t w, int32_t h) const {
+std::pair<int32_t, int32_t> OverlayWindow::compute_position(
+    const AppConfig& cfg,
+    int32_t w,
+    int32_t h,
+    const RECT& work) const
+{
     if (cfg.anchor_corner == AnchorCorner::Custom) {
         return {cfg.overlay_x, cfg.overlay_y};
     }
-    RECT work{0, 0, 1920, 1040};
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
 
     switch (cfg.anchor_corner) {
         case AnchorCorner::TopLeft:     return {work.left + MARGIN_PX, work.top + MARGIN_PX};
@@ -473,6 +478,11 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
         return;
     }
 
+    RECT work{};
+    if (cfg.anchor_corner != AnchorCorner::Custom) {
+        work = resolve_monitor_work_area(cfg.monitor_target, own_pid_, last_active_work_);
+    }
+
     const RenderKey new_key{
         HudKey::from_snapshot(cfg, snapshot),
         cfg.zoom_pct,
@@ -481,6 +491,10 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
         cfg.anchor_corner,
         cfg.overlay_x,
         cfg.overlay_y,
+        static_cast<int32_t>(work.left),
+        static_cast<int32_t>(work.top),
+        static_cast<int32_t>(work.right),
+        static_cast<int32_t>(work.bottom),
     };
 
     if (visible_ && last_key_.has_value() && *last_key_ == new_key) {
@@ -493,10 +507,11 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
     const auto sc = ScaledLayout::from_zoom(cfg.zoom_pct);
     ensure_fonts(sc.font_px, sc.fps_font_px);
 
-    DrawRun runs[16];
+    constexpr size_t MAX_RUNS = 20;
+    DrawRun runs[MAX_RUNS];
     size_t  run_count  = 0;
     auto push_run = [&](DrawRun r) {
-        if (run_count < 16) runs[run_count++] = r;
+        if (run_count < MAX_RUNS) runs[run_count++] = r;
     };
 
     int32_t y          = sc.pad_y;
@@ -517,11 +532,29 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
         max_right  = std::max<int32_t>(max_right, sc.pad_x + num_sz.cx + tag_gap + tag_sz.cx);
         max_bottom = std::max<int32_t>({max_bottom, y + num_sz.cy, tag_y + tag_sz.cy});
         y += std::max<int32_t>(num_sz.cy, sc.fps_row_h);
+    }
 
-        if (!hud.rows.empty()) {
-            divider_y = y + sc.divider_gap / 2;
-            y += sc.divider_gap;
+    // 1b. Secondary FPS telemetry sub-row (1% Low FPS and/or Frame Time ms)
+    if (!hud.fps_sub.empty()) {
+        const char* sub_tpl = (cfg.show_fps_1pct_low && cfg.show_frametime)
+            ? "1% 888  88.8 ms"
+            : (cfg.show_fps_1pct_low ? "1% 888" : "88.8 ms");
+        max_right = std::max<int32_t>(max_right, sc.pad_x + measure_text(mem_dc_, font_mono_, sub_tpl).cx);
+
+        int32_t cx = sc.pad_x;
+        for (const auto& span : hud.fps_sub) {
+            const SIZE s_sz = measure_text(mem_dc_, font_mono_, span.text);
+            push_run({span.text, cx, y, s_sz.cx, s_sz.cy, span.color, FontKind::ValueMono});
+            max_bottom = std::max<int32_t>(max_bottom, y + s_sz.cy);
+            cx += s_sz.cx;
         }
+        max_right = std::max(max_right, cx);
+        y += sc.line_h - (sc.line_h - sc.font_px) / 2;
+    }
+
+    if ((hud.fps.has_value() || !hud.fps_sub.empty()) && !hud.rows.empty()) {
+        divider_y = y + sc.divider_gap / 2;
+        y += sc.divider_gap;
     }
 
     // 2. Tidy column-aligned hardware rows (baseline-aligned Segoe UI labels & Consolas values)
@@ -563,7 +596,7 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
 
     const int32_t w = std::clamp(max_right + sc.pad_x + sc.shadow_off + 2, 64, 3400);
     const int32_t h = std::clamp(std::max(y, max_bottom) + sc.pad_y + sc.shadow_off, 36, 2200);
-    const auto [x, y_pos] = compute_position(cfg, w, h);
+    const auto [x, y_pos] = compute_position(cfg, w, h, work);
 
     if (ensure_surfaces(w, h)) {
         const BackdropKey bd_key{w, h, cfg.bg_opacity_pct, cfg.overlay_locked, cfg.zoom_pct, divider_y};

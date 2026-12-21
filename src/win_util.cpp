@@ -1,12 +1,139 @@
 #include "win_util.hpp"
 
 #ifdef _WIN32
+#include "config.hpp"
 #include <sddl.h>
 #include <shellapi.h>
+#include <algorithm>
 #include <cstdint>
+#include <cwchar>
 #include <vector>
 
 namespace jfps {
+
+namespace {
+
+struct MonitorRectItem {
+    bool is_primary = false;
+    RECT monitor_rect{};
+    RECT work_rect{};
+};
+
+struct MonitorEnumCtx {
+    MonitorRectItem items[MONITOR_MAX_INDEX]{};
+    size_t          count = 0;
+};
+
+BOOL CALLBACK enum_monitors_proc(HMONITOR hm, HDC, LPRECT, LPARAM lparam) {
+    auto* ctx = reinterpret_cast<MonitorEnumCtx*>(lparam);
+    if (!ctx || ctx->count >= static_cast<size_t>(MONITOR_MAX_INDEX)) {
+        return FALSE;
+    }
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (GetMonitorInfoW(hm, &mi)) {
+        MonitorRectItem& it = ctx->items[ctx->count++];
+        it.is_primary   = (mi.dwFlags & MONITORINFOF_PRIMARY) != 0;
+        it.monitor_rect = mi.rcMonitor;
+        it.work_rect    = mi.rcWork;
+    }
+    return TRUE;
+}
+
+size_t collect_sorted_monitors(MonitorRectItem out[MONITOR_MAX_INDEX]) {
+    MonitorEnumCtx ctx{};
+    EnumDisplayMonitors(nullptr, nullptr, enum_monitors_proc, reinterpret_cast<LPARAM>(&ctx));
+    std::sort(ctx.items, ctx.items + ctx.count, [](const MonitorRectItem& a, const MonitorRectItem& b) {
+        if (a.is_primary != b.is_primary) return a.is_primary;
+        if (a.monitor_rect.left != b.monitor_rect.left) return a.monitor_rect.left < b.monitor_rect.left;
+        return a.monitor_rect.top < b.monitor_rect.top;
+    });
+    for (size_t i = 0; i < ctx.count; ++i) {
+        out[i] = ctx.items[i];
+    }
+    return ctx.count;
+}
+
+RECT primary_work_area() {
+    POINT origin{0, 0};
+    HMONITOR hm = MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY);
+    if (hm) {
+        MONITORINFO mi{};
+        mi.cbSize = sizeof(mi);
+        if (GetMonitorInfoW(hm, &mi)) {
+            return mi.rcWork;
+        }
+    }
+    RECT work{0, 0, 1920, 1040};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    return work;
+}
+
+} // namespace
+
+std::vector<DisplayMonitorInfo> enumerate_display_monitors() {
+    MonitorRectItem items[MONITOR_MAX_INDEX]{};
+    const size_t count = collect_sorted_monitors(items);
+
+    std::vector<DisplayMonitorInfo> out;
+    out.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        const auto& it = items[i];
+        const int32_t w = it.monitor_rect.right - it.monitor_rect.left;
+        const int32_t h = it.monitor_rect.bottom - it.monitor_rect.top;
+        wchar_t buf[96];
+        if (it.is_primary) {
+            std::swprintf(buf, 96, L"Display %u (%dx%d, Primary)",
+                          static_cast<unsigned>(i + 1), w, h);
+        } else {
+            std::swprintf(buf, 96, L"Display %u (%dx%d)",
+                          static_cast<unsigned>(i + 1), w, h);
+        }
+        DisplayMonitorInfo info;
+        info.index     = static_cast<int32_t>(i + 1);
+        info.work_rect = it.work_rect;
+        info.label     = buf;
+        out.push_back(std::move(info));
+    }
+    return out;
+}
+
+RECT resolve_monitor_work_area(int32_t monitor_target, DWORD own_pid, std::optional<RECT>& last_active_work) {
+    if (monitor_target == MONITOR_PRIMARY) {
+        return primary_work_area();
+    }
+    if (monitor_target == MONITOR_ACTIVE_GAME) {
+        HWND fg = GetForegroundWindow();
+        if (fg) {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(fg, &pid);
+            if (pid != 0 && pid != own_pid) {
+                HMONITOR hm = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+                if (hm) {
+                    MONITORINFO mi{};
+                    mi.cbSize = sizeof(mi);
+                    if (GetMonitorInfoW(hm, &mi)) {
+                        last_active_work = mi.rcWork;
+                        return mi.rcWork;
+                    }
+                }
+            }
+        }
+        if (last_active_work.has_value()) {
+            return *last_active_work;
+        }
+        return primary_work_area();
+    }
+    if (monitor_target >= 1) {
+        MonitorRectItem items[MONITOR_MAX_INDEX]{};
+        const size_t count = collect_sorted_monitors(items);
+        const size_t idx = static_cast<size_t>(monitor_target - 1);
+        if (idx < count) {
+            return items[idx].work_rect;
+        }
+    }
+    return primary_work_area();
+}
 
 std::wstring utf8_to_wide(std::string_view s) {
     if (s.empty()) return {};

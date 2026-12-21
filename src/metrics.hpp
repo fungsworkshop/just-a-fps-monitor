@@ -27,6 +27,8 @@ inline const wchar_t* fps_engine_description(FpsEngine e) {
 /// Zero-allocation trivially copyable telemetry snapshot.
 struct MetricsSnapshot {
     std::optional<float> fps;
+    std::optional<float> fps_1pct_low;
+    std::optional<float> frame_time_ms;
     FpsEngine            fps_engine = FpsEngine::Idle;
 
     float                cpu_usage_pct = 0.0f;
@@ -68,13 +70,16 @@ struct FpsHeader {
 
 struct OverlayLayout {
     std::optional<FpsHeader> fps;
+    std::vector<MetricSpan>  fps_sub;
     std::vector<StatRow>     rows;
 };
 
 /// Zero-allocation stack fingerprint of visible rounded HUD values for early dirty-checking.
 struct HudKey {
-    uint8_t                 show_mask = 0;
+    uint16_t                show_mask = 0;
     std::optional<uint32_t> fps;
+    std::optional<uint32_t> fps_1pct_low;
+    std::optional<uint32_t> frame_time_tenths;
     uint32_t                cpu_pct = 0;
     std::optional<int32_t>  cpu_temp;
     uint32_t                ram_used = 0;

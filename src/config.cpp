@@ -61,12 +61,17 @@ void AppConfig::sanitize() {
     uint32_t clamped_zoom = std::clamp(zoom_pct, ZOOM_MIN_PCT, ZOOM_MAX_PCT);
     zoom_pct = ((clamped_zoom + ZOOM_STEP_PCT / 2) / ZOOM_STEP_PCT) * ZOOM_STEP_PCT;
     bg_opacity_pct = std::min<uint8_t>(bg_opacity_pct, 100);
+    monitor_target = std::clamp<int32_t>(monitor_target, MONITOR_ACTIVE_GAME, MONITOR_MAX_INDEX);
     overlay_x = std::clamp<int32_t>(overlay_x, -16000, 16000);
     overlay_y = std::clamp<int32_t>(overlay_y, -16000, 16000);
 }
 
+bool AppConfig::any_fps_metric_enabled() const {
+    return show_fps || show_fps_1pct_low || show_frametime;
+}
+
 bool AppConfig::any_metric_enabled() const {
-    return show_fps || show_cpu_usage || show_cpu_temp || show_sys_ram ||
+    return any_fps_metric_enabled() || show_cpu_usage || show_cpu_temp || show_sys_ram ||
            show_gpu_usage || show_gpu_vram || show_gpu_temp;
 }
 
@@ -140,16 +145,19 @@ AppConfig AppConfig::load() {
     AppConfig cfg;
     HKEY hkey = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, REG_SUBKEY, 0, KEY_READ, &hkey) == ERROR_SUCCESS) {
-        cfg.show_fps       = reg_read_bool(hkey, L"ShowFps", cfg.show_fps);
-        cfg.show_cpu_usage = reg_read_bool(hkey, L"ShowCpuUsage", cfg.show_cpu_usage);
-        cfg.show_cpu_temp  = reg_read_bool(hkey, L"ShowCpuTemp", cfg.show_cpu_temp);
-        cfg.show_sys_ram   = reg_read_bool(hkey, L"ShowSysRam", cfg.show_sys_ram);
-        cfg.show_gpu_usage = reg_read_bool(hkey, L"ShowGpuUsage", cfg.show_gpu_usage);
-        cfg.show_gpu_vram  = reg_read_bool(hkey, L"ShowGpuVram", cfg.show_gpu_vram);
-        cfg.show_gpu_temp  = reg_read_bool(hkey, L"ShowGpuTemp", cfg.show_gpu_temp);
+        cfg.show_fps          = reg_read_bool(hkey, L"ShowFps", cfg.show_fps);
+        cfg.show_fps_1pct_low = reg_read_bool(hkey, L"ShowFps1PctLow", cfg.show_fps_1pct_low);
+        cfg.show_frametime    = reg_read_bool(hkey, L"ShowFrameTime", cfg.show_frametime);
+        cfg.show_cpu_usage    = reg_read_bool(hkey, L"ShowCpuUsage", cfg.show_cpu_usage);
+        cfg.show_cpu_temp     = reg_read_bool(hkey, L"ShowCpuTemp", cfg.show_cpu_temp);
+        cfg.show_sys_ram      = reg_read_bool(hkey, L"ShowSysRam", cfg.show_sys_ram);
+        cfg.show_gpu_usage    = reg_read_bool(hkey, L"ShowGpuUsage", cfg.show_gpu_usage);
+        cfg.show_gpu_vram     = reg_read_bool(hkey, L"ShowGpuVram", cfg.show_gpu_vram);
+        cfg.show_gpu_temp     = reg_read_bool(hkey, L"ShowGpuTemp", cfg.show_gpu_temp);
 
         cfg.overlay_visible = reg_read_bool(hkey, L"OverlayVisible", cfg.overlay_visible);
         cfg.overlay_locked  = reg_read_bool(hkey, L"OverlayLocked", cfg.overlay_locked);
+        cfg.monitor_target  = static_cast<int32_t>(reg_read_u32(hkey, L"MonitorTarget", static_cast<uint32_t>(cfg.monitor_target)));
         cfg.anchor_corner   = anchor_from_u32(reg_read_u32(hkey, L"AnchorCorner", static_cast<uint32_t>(cfg.anchor_corner)));
         cfg.overlay_x       = static_cast<int32_t>(reg_read_u32(hkey, L"OverlayX", static_cast<uint32_t>(cfg.overlay_x)));
         cfg.overlay_y       = static_cast<int32_t>(reg_read_u32(hkey, L"OverlayY", static_cast<uint32_t>(cfg.overlay_y)));
@@ -178,6 +186,8 @@ bool AppConfig::save() const {
     }
 
     reg_write_u32(hkey, L"ShowFps", clean.show_fps ? 1 : 0);
+    reg_write_u32(hkey, L"ShowFps1PctLow", clean.show_fps_1pct_low ? 1 : 0);
+    reg_write_u32(hkey, L"ShowFrameTime", clean.show_frametime ? 1 : 0);
     reg_write_u32(hkey, L"ShowCpuUsage", clean.show_cpu_usage ? 1 : 0);
     reg_write_u32(hkey, L"ShowCpuTemp", clean.show_cpu_temp ? 1 : 0);
     reg_write_u32(hkey, L"ShowSysRam", clean.show_sys_ram ? 1 : 0);
@@ -187,6 +197,7 @@ bool AppConfig::save() const {
 
     reg_write_u32(hkey, L"OverlayVisible", clean.overlay_visible ? 1 : 0);
     reg_write_u32(hkey, L"OverlayLocked", clean.overlay_locked ? 1 : 0);
+    reg_write_u32(hkey, L"MonitorTarget", static_cast<uint32_t>(clean.monitor_target));
     reg_write_u32(hkey, L"AnchorCorner", static_cast<uint32_t>(clean.anchor_corner));
     reg_write_u32(hkey, L"OverlayX", static_cast<uint32_t>(clean.overlay_x));
     reg_write_u32(hkey, L"OverlayY", static_cast<uint32_t>(clean.overlay_y));

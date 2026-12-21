@@ -46,6 +46,10 @@ private:
         AnchorCorner anchor_corner  = AnchorCorner::TopLeft;
         int32_t      overlay_x      = 16;
         int32_t      overlay_y      = 16;
+        int32_t      work_left      = 0;
+        int32_t      work_top       = 0;
+        int32_t      work_right     = 0;
+        int32_t      work_bottom    = 0;
 
         bool operator==(const RenderKey& o) const = default;
     };
@@ -66,9 +70,10 @@ private:
     bool ensure_mem_dc();
     void ensure_fonts(int32_t font_px, int32_t fps_font_px);
     bool ensure_surfaces(int32_t w, int32_t h);
-    std::pair<int32_t, int32_t> compute_position(const AppConfig& cfg, int32_t w, int32_t h) const;
+    std::pair<int32_t, int32_t> compute_position(const AppConfig& cfg, int32_t w, int32_t h, const RECT& work) const;
 
     HWND                      hwnd_         = nullptr;
+    DWORD                     own_pid_      = 0;
     HDC                       mem_dc_       = nullptr;
     HFONT                     font_mono_    = nullptr;
     HFONT                     font_label_   = nullptr;
@@ -84,6 +89,7 @@ private:
     std::vector<uint32_t>     backdrop_cache_;
     std::optional<BackdropKey> backdrop_key_;
     std::optional<RenderKey>   last_key_;
+    std::optional<RECT>        last_active_work_;
     bool                      visible_      = false;
 };
 

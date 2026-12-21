@@ -42,17 +42,27 @@ uint32_t round_u32(float v) {
 
 HudKey HudKey::from_snapshot(const AppConfig& cfg, const MetricsSnapshot& m) {
     HudKey k;
-    k.show_mask = static_cast<uint8_t>(
+    k.show_mask = static_cast<uint16_t>(
         (cfg.show_fps ? 1u : 0u) |
         ((cfg.show_cpu_usage ? 1u : 0u) << 1) |
         ((cfg.show_cpu_temp ? 1u : 0u) << 2) |
         ((cfg.show_sys_ram ? 1u : 0u) << 3) |
         ((cfg.show_gpu_usage ? 1u : 0u) << 4) |
         ((cfg.show_gpu_vram ? 1u : 0u) << 5) |
-        ((cfg.show_gpu_temp ? 1u : 0u) << 6));
+        ((cfg.show_gpu_temp ? 1u : 0u) << 6) |
+        ((cfg.show_fps_1pct_low ? 1u : 0u) << 7) |
+        ((cfg.show_frametime ? 1u : 0u) << 8));
 
     if (cfg.show_fps && m.fps.has_value() && *m.fps > 0.0f) {
         k.fps = round_u32(*m.fps);
+    }
+    if (cfg.show_fps_1pct_low && m.fps_1pct_low.has_value() && *m.fps_1pct_low > 0.0f) {
+        k.fps_1pct_low = round_u32(*m.fps_1pct_low);
+    }
+    if (cfg.show_frametime && m.frame_time_ms.has_value() && std::isfinite(*m.frame_time_ms) && *m.frame_time_ms > 0.0f) {
+        k.frame_time_tenths = round_u32(*m.frame_time_ms * 10.0f);
+    } else if (cfg.show_frametime && m.fps.has_value() && *m.fps > 0.0f) {
+        k.frame_time_tenths = round_u32((1000.0f / *m.fps) * 10.0f);
     }
     if (cfg.show_cpu_usage) {
         k.cpu_pct = round_u32(std::clamp(m.cpu_usage_pct, 0.0f, 100.0f));
@@ -98,8 +108,34 @@ OverlayLayout build_overlay_layout(const AppConfig& cfg, const HudKey& key) {
         out.fps       = std::move(h);
     }
 
-    out.rows.reserve(4);
     char buf[32];
+
+    if (cfg.show_fps_1pct_low || cfg.show_frametime) {
+        out.fps_sub.reserve(3);
+        if (cfg.show_fps_1pct_low) {
+            out.fps_sub.push_back({"1% ", COL_DIM});
+            if (key.fps_1pct_low.has_value()) {
+                std::snprintf(buf, sizeof(buf), "%u", *key.fps_1pct_low);
+                out.fps_sub.push_back({buf, fps_value_color(key.fps_1pct_low)});
+            } else {
+                out.fps_sub.push_back({"--", COL_DIM});
+            }
+        }
+        if (cfg.show_frametime) {
+            const char* prefix = cfg.show_fps_1pct_low ? "  " : "";
+            if (key.frame_time_tenths.has_value()) {
+                const uint32_t whole = *key.frame_time_tenths / 10u;
+                const uint32_t frac  = *key.frame_time_tenths % 10u;
+                std::snprintf(buf, sizeof(buf), "%s%u.%u ms", prefix, whole, frac);
+                out.fps_sub.push_back({buf, COL_VAL});
+            } else {
+                std::snprintf(buf, sizeof(buf), "%s-- ms", prefix);
+                out.fps_sub.push_back({buf, COL_DIM});
+            }
+        }
+    }
+
+    out.rows.reserve(4);
 
     if (cfg.show_cpu_usage || cfg.show_cpu_temp) {
         StatRow row;

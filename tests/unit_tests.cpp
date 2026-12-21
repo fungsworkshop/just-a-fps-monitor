@@ -11,6 +11,8 @@ using namespace jfps;
 static void test_default_config() {
     AppConfig cfg;
     assert(cfg.show_fps);
+    assert(!cfg.show_fps_1pct_low);
+    assert(!cfg.show_frametime);
     assert(cfg.show_cpu_usage);
     assert(cfg.show_cpu_temp);
     assert(cfg.show_sys_ram);
@@ -19,6 +21,8 @@ static void test_default_config() {
     assert(cfg.show_gpu_temp);
     assert(cfg.zoom_pct == 100);
     assert(cfg.bg_opacity_pct == 75);
+    assert(cfg.monitor_target == MONITOR_PRIMARY);
+    assert(cfg.any_fps_metric_enabled());
     assert(cfg.any_metric_enabled());
 }
 
@@ -27,10 +31,16 @@ static void test_sanitize_clamps_values() {
     cfg.refresh_ms     = 50;
     cfg.zoom_pct       = 9999;
     cfg.bg_opacity_pct = 250;
+    cfg.monitor_target = 99;
     cfg.sanitize();
     assert(cfg.refresh_ms == 250);
     assert(cfg.zoom_pct == ZOOM_MAX_PCT);
     assert(cfg.bg_opacity_pct == 100);
+    assert(cfg.monitor_target == MONITOR_MAX_INDEX);
+
+    cfg.monitor_target = -99;
+    cfg.sanitize();
+    assert(cfg.monitor_target == MONITOR_ACTIVE_GAME);
 }
 
 static void test_zoom_parse_and_format() {
@@ -102,6 +112,7 @@ static void test_layout_rounded_and_2digit_vram() {
     auto layout = build_overlay_layout(cfg, snap);
     assert(layout.fps.has_value());
     assert(layout.fps->value == "144");
+    assert(layout.fps_sub.empty());
     assert(layout.rows.size() == 4);
     assert(std::string(layout.rows[0].label) == "CPU");
     assert(layout.rows[0].spans[0].text == " 38%");
@@ -135,6 +146,7 @@ static void test_hides_disabled_metrics() {
     cfg.show_gpu_vram = false;
     auto layout = build_overlay_layout(cfg, MetricsSnapshot{});
     assert(!layout.fps.has_value());
+    assert(!cfg.any_fps_metric_enabled());
     assert(layout.rows.size() == 3);
     assert(layout.rows[0].spans.size() == 1);
 }
@@ -152,6 +164,67 @@ static void test_fps_ring_wraparound() {
     assert(std::fabs(*fps - 240.0f) < 1.0f);
 }
 
+static void test_fps_1pct_low_and_frametime() {
+    FpsCalculator calc;
+    uint64_t ts = 10000000000ULL;
+    calc.record_frame(ts);
+    // 100 intervals: 99 steady 10 ms frames + 1 stutter 50 ms frame (worst 1% = 20 FPS).
+    for (int i = 0; i < 100; ++i) {
+        ts += (i == 50) ? 50000000ULL : 10000000ULL;
+        calc.record_frame(ts);
+    }
+    FpsStats st = calc.compute_stats(ts + 1000000ULL, true);
+    assert(st.fps.has_value());
+    assert(st.fps_1pct_low.has_value());
+    assert(st.frame_time_ms.has_value());
+    assert(std::fabs(*st.fps_1pct_low - 20.0f) < 0.5f);
+    assert(*st.fps > 90.0f && *st.fps < 100.0f);
+    assert(std::fabs(*st.frame_time_ms - (1000.0f / *st.fps)) < 0.05f);
+
+    // When include_1pct_low is false, fps_1pct_low is skipped while frame_time_ms is still computed.
+    FpsStats st_fast = calc.compute_stats(ts + 1000000ULL, false);
+    assert(st_fast.fps.has_value());
+    assert(!st_fast.fps_1pct_low.has_value());
+    assert(st_fast.frame_time_ms.has_value());
+}
+
+static void test_layout_fps_sub_row() {
+    AppConfig cfg;
+    cfg.show_fps          = true;
+    cfg.show_fps_1pct_low = true;
+    cfg.show_frametime    = true;
+    assert(cfg.any_fps_metric_enabled());
+
+    MetricsSnapshot snap;
+    snap.fps           = 120.0f;
+    snap.fps_1pct_low  = 84.6f;
+    snap.frame_time_ms = 8.33f;
+
+    auto layout = build_overlay_layout(cfg, snap);
+    assert(layout.fps.has_value());
+    assert(layout.fps_sub.size() == 3);
+    assert(layout.fps_sub[0].text == "1% ");
+    assert(layout.fps_sub[1].text == "85");
+    assert(layout.fps_sub[2].text == "  8.3 ms");
+
+    // Frame Time only, with main FPS disabled
+    cfg.show_fps          = false;
+    cfg.show_fps_1pct_low = false;
+    cfg.show_frametime    = true;
+    assert(cfg.any_fps_metric_enabled());
+    auto ft_only = build_overlay_layout(cfg, snap);
+    assert(!ft_only.fps.has_value());
+    assert(ft_only.fps_sub.size() == 1);
+    assert(ft_only.fps_sub[0].text == "8.3 ms");
+
+    // Missing data placeholders
+    cfg.show_fps_1pct_low = true;
+    auto empty_sub = build_overlay_layout(cfg, MetricsSnapshot{});
+    assert(empty_sub.fps_sub.size() == 3);
+    assert(empty_sub.fps_sub[1].text == "--");
+    assert(empty_sub.fps_sub[2].text == "  -- ms");
+}
+
 int main() {
     test_default_config();
     test_sanitize_clamps_values();
@@ -160,9 +233,11 @@ int main() {
     test_fps_ignores_duplicate_burst();
     test_fps_evicts_stale();
     test_fps_ring_wraparound();
+    test_fps_1pct_low_and_frametime();
     test_layout_rounded_and_2digit_vram();
     test_layout_high_capacity_ram_and_vram();
+    test_layout_fps_sub_row();
     test_hides_disabled_metrics();
-    std::printf("All 10 C++ unit tests passed!\n");
+    std::printf("All 12 C++ unit tests passed!\n");
     return 0;
 }
