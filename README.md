@@ -4,7 +4,7 @@ An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware te
 
 ## Download
 
-- **[Download `just-a-fps-monitor.exe` — v0.1.0 (Windows x64)](https://github.com/fungsworkshop/just-a-fps-monitor/raw/main/dist/just-a-fps-monitor.exe)** — standalone native Windows executable (zero external DLLs or runtime installers required; [view file in repo](dist/just-a-fps-monitor.exe)).
+- **[Download `just-a-fps-monitor.exe` — v0.9 (Windows x64)](https://github.com/fungsworkshop/just-a-fps-monitor/raw/main/dist/just-a-fps-monitor.exe)** — standalone native Windows executable (zero external DLLs or runtime installers required; [view file in repo](dist/just-a-fps-monitor.exe)).
 
 ## Features
 
