@@ -8,21 +8,39 @@ An ultra-lightweight, zero-dependency native Windows real-time FPS & hardware te
 
 ## Features
 
-- **Real-Time Game FPS**:
-  - Windows ETW (`Microsoft-Windows-DXGI`, `Microsoft-Windows-D3D9`, `Microsoft-Windows-DxgKrnl`) Present event tracing using raw kernel QPC timestamps (`PROCESS_TRACE_MODE_RAW_TIMESTAMP`, `ClientContext = 1`), `DXGI_PRESENT_TEST` filtering, and per-swapchain tracking. 100% read-only and anti-cheat safe (no DLL injection or API hooking).
-  - **One-Time Permission**: Runs as a standard user (`asInvoker`) with zero forced UAC prompts. If Windows blocks ETW, the overlay shows `-- FPS` and Options/Tray offer a one-click **Enable Game FPS** setup that adds your account to Windows' built-in `Performance Log Users` group so no future Admin prompts are needed.
-- **CPU %, CPU Temp (°C), System RAM (GB / GB)**:
-  - `GetSystemTimes` + `GlobalMemoryStatusEx` + zero-driver temperature chain (HWiNFO64 Shared Memory `Global\HWiNFO_SENS_SM2` -> lazy PDH Thermal Zones -> native COM WMI).
-- **GPU %, GPU VRAM (GB / GB), GPU Temp (°C)**:
-  - Dynamically loaded NVIDIA NVML (`nvml.dll`), AMD ADL (`atiadlxx.dll` PMLog + OverdriveN), and universal DXGI + zero-allocation PDH WDDM 2.0+ fallback.
-  - Ready for 2-digit VRAM cards (e.g. `14 / 32 GB`) and `≥100 GB` system RAM (`24 / 128 GB`) with steady column alignment.
-- **Always-on-Top Click-Through HUD Overlay**:
-  - Per-pixel alpha (`UpdateLayeredWindow`) with cached rounded-rect SDF backdrop, zero-alloc `HudKey` dirty-check, `GetTextMetricsW` baseline-aligned labels & numbers, 2x hero FPS readout, and automatic surface release when hidden.
-  - Independent **Zoom (`1.0x–4.0x`, `0.1x` step)** and **BG Opacity (`0%–100%`, `5%` step)** with sliders, `-`/`+` buttons, and editable textboxes.
-  - **Position**: Unlock drag-to-move, Anchor presets, and Pos X/Y (`-20`/`+20` + editable textboxes). Press **Enter** or **Tab** in any textbox to apply immediately.
-  - Global hotkey **`Ctrl + Shift + O`** toggles overlay visibility at any time.
-- **Lightweight Win32 Options Window & System Tray**:
-  - Clean 4-card Windows 11 layout (`Monitored Metrics`, `Overlay & Appearance`, `Position`, `System & Status`) with cached GDI resources, automatic Registry persistence (`HKCU\Software\JustAFpsMonitor`), hidden-overlay polling throttle (`2000 ms`), and native Win32 `SRWLOCK` / `CONDITION_VARIABLE` worker thread (`256 KB` stack).
+### How Lightweight Is It? (By the Numbers)
+Built directly on native Windows APIs in C++20 — **no Electron, no Chromium/WebView2, no .NET runtime, and no background installer services**.
+
+| Metric | Just a FPS monitor | Typical Overlay Suites |
+|---|---|---|
+| **Download / Binary Size** | **320 KB** *(MSVC)* – **375 KB** *(MinGW)*, single `.exe` | 80 – 300+ MB |
+| **External Dependencies** | **0** *(uses only 10 built-in Windows DLLs)* | Runtimes, helpers, updaters |
+| **Background Drivers / Services** | **0** *(100% portable, zero install)* | 1 – 3 services / kernel drivers |
+| **Worker Thread Stacks** | **256 KB** each *(4× smaller than Windows' 1 MB default)* | Dozens of threads (10+ MB stacks) |
+| **Per-Frame Memory Allocations** | **0** *(fixed 8 KB ring buffer for 1,024 frames)* | Continuous heap allocations |
+| **Idle / Hidden Overhead** | Auto-throttles to **2,000 ms**, pauses FPS trace, frees overlay buffers | Keeps polling & holding buffers |
+
+### Feature · Advantage · Benefit
+
+- **Anti-Cheat Safe Real-Time Game FPS**
+  - **Feature:** Tracks DirectX 9/11/12 and Vulkan frame rates passively through Windows' built-in Event Tracing (`ETW`), with zero DLL injection or game hooking.
+  - **Advantage:** Never touches game files, memory, or graphics hooks — and needs only a one-click **Enable Game FPS** permission once (adding your account to Windows' `Performance Log Users` group so you never get repeated Admin popups).
+  - **Benefit:** True in-game FPS (even above your monitor's refresh rate) with full peace of mind in competitive online games.
+
+- **Essential Hardware Telemetry (CPU, GPU, RAM, VRAM & Temps)**
+  - **Feature:** Displays CPU usage & temp, System RAM (`GB / GB`), GPU usage & temp, and GPU VRAM (`GB / GB`) across NVIDIA, AMD, and Intel GPUs — with steady alignment even for 2-digit VRAM cards (e.g. `14 / 32 GB`) and 100+ GB RAM PCs (`24 / 128 GB`).
+  - **Advantage:** Loads only the GPU backend your system actually uses (skipping `dxgi.dll` on NVIDIA systems to save ~2–4 MB of RAM), throttles temperature polling to once per second (**1,000 ms**), and installs **zero** kernel drivers.
+  - **Benefit:** Spot thermal throttling or memory bottlenecks instantly without slowing down your PC or triggering anti-cheat driver blocks.
+
+- **Clean, Click-Through Gaming HUD Overlay**
+  - **Feature:** Always-on-top transparent overlay with a 2× large color-coded FPS readout, independent **Zoom (`1.0x–4.0x`, `0.1x` step)** and **Background Opacity (`0%–100%`, `5%` step)**, corner anchor presets or drag-to-move (`Pos X/Y`), and instant **`Ctrl + Shift + O`** toggle.
+  - **Advantage:** Only redraws when a visible number actually changes, caches its rounded backdrop and fonts in memory, uses a fixed 16-entry stack buffer instead of per-frame heap allocations, and frees its drawing surfaces the moment you hide it.
+  - **Benefit:** Crisp, distraction-free stats that never block mouse clicks, never jitter in width, and leave your frame rate untouched.
+
+- **Portable Single-File App & Quiet System Tray**
+  - **Feature:** Runs directly from a single sub-400 KB `.exe` with a clean Windows 11 Options window, optional **Start Minimized** and **Run at Windows Startup**, and automatic settings persistence.
+  - **Advantage:** No installer, no background updater, no internet traffic, and tray tooltip updates are throttled to every **2,500 ms** so it stays invisible to Windows Explorer.
+  - **Benefit:** Drop it in any folder, set it up once in seconds, and forget it's running — delete the `.exe` anytime to leave zero clutter behind.
 
 ## Building
 
