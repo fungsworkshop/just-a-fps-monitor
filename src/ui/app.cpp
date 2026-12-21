@@ -5,6 +5,7 @@
 #include "../fps_monitor.hpp"
 #include "../gpu_monitor.hpp"
 #include "../metrics.hpp"
+#include "../small_util.hpp"
 #include "../sys_monitor.hpp"
 #include "../version.hpp"
 #include "../win_util.hpp"
@@ -17,9 +18,8 @@
 #include <atomic>
 #include <cmath>
 #include <cwchar>
-#include <memory>
 #include <optional>
-#include <string>
+#include <utility>
 
 namespace jfps {
 namespace {
@@ -42,7 +42,7 @@ struct TipKey {
 struct WorkerShared {
     SRWLOCK            metrics_lock = SRWLOCK_INIT;
     MetricsSnapshot    metrics;
-    std::wstring       gpu_name     = L"Detecting...";
+    SmallWStr<128>     gpu_name{L"Detecting..."};
     std::atomic<uint32_t> refresh_ms{500};
     std::atomic<bool>  overlay_active{true};
     std::atomic<bool>  need_fps{true};
@@ -67,17 +67,17 @@ struct WorkerShared {
 };
 
 struct UiState {
-    UINT                            taskbar_created_msg = 0;
-    AppConfig                       cfg;
-    std::wstring                    status_note;
-    std::wstring                    last_status_text;
-    std::optional<TipKey>           last_tip_key;
-    uint64_t                        last_tip_ms         = 0;
-    bool                            has_controls        = false;
-    OptionsControls                 controls;
-    std::unique_ptr<OverlayWindow>  overlay;
-    std::unique_ptr<TrayIcon>       tray;
-    WorkerShared                    worker;
+    UINT                   taskbar_created_msg = 0;
+    AppConfig              cfg;
+    SmallWStr<128>         status_note;
+    SmallWStr<256>         last_status_text;
+    std::optional<TipKey>  last_tip_key;
+    uint64_t               last_tip_ms         = 0;
+    bool                   has_controls        = false;
+    OptionsControls        controls;
+    HeapBox<OverlayWindow> overlay;
+    HeapBox<TrayIcon>      tray;
+    WorkerShared           worker;
 };
 
 UiState& ui() {
@@ -85,13 +85,13 @@ UiState& ui() {
     return s;
 }
 
-std::pair<MetricsSnapshot, std::wstring> read_latest_metrics() {
+std::pair<MetricsSnapshot, SmallWStr<128>> read_latest_metrics() {
     auto& w = ui().worker;
     AcquireSRWLockShared(&w.metrics_lock);
     MetricsSnapshot snap = w.metrics;
-    std::wstring gpu = w.gpu_name;
+    SmallWStr<128> gpu = w.gpu_name;
     ReleaseSRWLockShared(&w.metrics_lock);
-    return {snap, std::move(gpu)};
+    return {snap, gpu};
 }
 
 void sync_worker_atomics(const AppConfig& cfg) {
@@ -102,20 +102,22 @@ void sync_worker_atomics(const AppConfig& cfg) {
     const bool want_fps      = cfg.any_fps_metric_enabled();
     const bool prev_fps      = w.need_fps.exchange(want_fps, std::memory_order_relaxed);
     const bool prev_1pct_low = w.need_fps_1pct_low.exchange(cfg.show_fps_1pct_low, std::memory_order_relaxed);
+    const bool want_gpu      = cfg.show_gpu_usage || cfg.show_gpu_vram || cfg.show_gpu_temp;
+    const bool prev_gpu      = w.need_gpu.exchange(want_gpu, std::memory_order_relaxed);
     w.need_cpu_temp.store(cfg.show_cpu_temp, std::memory_order_relaxed);
-    w.need_gpu.store(cfg.show_gpu_usage || cfg.show_gpu_vram || cfg.show_gpu_temp, std::memory_order_relaxed);
     if (prev_ms != cfg.refresh_ms || (!prev_active && active) ||
-        (!prev_fps && want_fps) || (!prev_1pct_low && cfg.show_fps_1pct_low)) {
+        (!prev_fps && want_fps) || (!prev_1pct_low && cfg.show_fps_1pct_low) ||
+        (prev_gpu != want_gpu)) {
         w.notify();
     }
 }
 
-void refresh_status_if_visible(HWND hwnd, const MetricsSnapshot& snap, const std::wstring& gpu) {
+void refresh_status_if_visible(HWND hwnd, const MetricsSnapshot& snap, const SmallWStr<128>& gpu) {
     if (!ui().has_controls) return;
     ui().controls.update_fps_permission_ui(snap.fps_engine);
     if (!is_options_visible(hwnd)) return;
     const wchar_t* note = ui().status_note.empty() ? nullptr : ui().status_note.c_str();
-    std::wstring next = OptionsControls::format_status(gpu, snap.fps_engine, note);
+    auto next = OptionsControls::format_status(gpu.c_str(), snap.fps_engine, note);
     if (ui().last_status_text != next) {
         ui().last_status_text = next;
         ui().controls.set_status_text(next.c_str());
@@ -148,7 +150,7 @@ void open_options_window(HWND hwnd) {
 void apply_and_persist(HWND hwnd, const AppConfig& cfg, const wchar_t* note) {
     sync_worker_atomics(cfg);
     cfg.save();
-    ui().status_note = note ? note : L"";
+    ui().status_note.assign(note ? note : L"");
 
     auto [snap, gpu] = read_latest_metrics();
     if (ui().overlay) {
@@ -308,10 +310,10 @@ LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam
                 ui().last_tip_ms  = now_ms;
                 wchar_t tip[128];
                 if (tk.fps.has_value()) {
-                    std::swprintf(tip, 128, L"%ls | %u FPS | CPU %u%%", APP_NAME_W, *tk.fps, tk.cpu);
+                    wsprintfW(tip, L"%s | %u FPS | CPU %u%%", APP_NAME_W, *tk.fps, tk.cpu);
                 } else {
-                    std::swprintf(tip, 128, L"%ls | CPU %u%% | RAM %u/%u GB",
-                                  APP_NAME_W, tk.cpu, tk.ram_used, tk.ram_total);
+                    wsprintfW(tip, L"%s | CPU %u%% | RAM %u/%u GB",
+                              APP_NAME_W, tk.cpu, tk.ram_used, tk.ram_total);
                 }
                 if (ui().tray) ui().tray->update_tooltip(tip);
             }
@@ -584,23 +586,44 @@ DWORD WINAPI telemetry_worker_proc(LPVOID param) {
     GpuMonitor gpu_mon;
     FpsMonitor fps_mon;
 
-    {
-        std::wstring gname = utf8_to_wide(gpu_mon.gpu_name());
+    auto publish_gpu_name = [&]() {
+        auto gname = utf8_to_wide(gpu_mon.gpu_name());
         AcquireSRWLockExclusive(&w.metrics_lock);
-        w.gpu_name = std::move(gname);
+        w.gpu_name.assign(gname.c_str(), gname.size());
         w.metrics.fps_engine = fps_mon.engine();
         ReleaseSRWLockExclusive(&w.metrics_lock);
+    };
+
+    if (w.need_gpu.load(std::memory_order_relaxed)) {
+        gpu_mon.ensure_initialized();
     }
+    publish_gpu_name();
     PostMessageW(hwnd, WM_METRICS_READY, 0, 0);
 
     for (;;) {
         const bool overlay_active = w.overlay_active.load(std::memory_order_relaxed);
+        const bool want_gpu_cfg   = w.need_gpu.load(std::memory_order_relaxed);
         const bool need_fps       = overlay_active && w.need_fps.load(std::memory_order_relaxed);
         const bool need_1pct_low  = need_fps && w.need_fps_1pct_low.load(std::memory_order_relaxed);
         const bool need_cpu_temp  = overlay_active && w.need_cpu_temp.load(std::memory_order_relaxed);
-        const bool need_gpu       = overlay_active && w.need_gpu.load(std::memory_order_relaxed);
-        const bool need_hw_gpu_t  = need_gpu && gpu_mon.needs_hwinfo_temp();
+        const bool need_gpu       = overlay_active && want_gpu_cfg;
 
+        if (want_gpu_cfg && !gpu_mon.is_initialized()) {
+            gpu_mon.ensure_initialized();
+            publish_gpu_name();
+        } else if (!want_gpu_cfg && gpu_mon.is_initialized()) {
+            gpu_mon.release();
+            AcquireSRWLockExclusive(&w.metrics_lock);
+            auto gname = utf8_to_wide(gpu_mon.gpu_name());
+            w.gpu_name.assign(gname.c_str(), gname.size());
+            w.metrics.gpu_usage_pct.reset();
+            w.metrics.vram_used_gb.reset();
+            w.metrics.vram_total_gb.reset();
+            w.metrics.gpu_temp_c.reset();
+            ReleaseSRWLockExclusive(&w.metrics_lock);
+        }
+
+        const bool need_hw_gpu_t = need_gpu && gpu_mon.needs_hwinfo_temp();
         const SysSample sys = sys_mon.sample(need_cpu_temp, need_hw_gpu_t);
         std::optional<GpuSample> gpu;
         if (need_gpu) gpu = gpu_mon.sample(sys.hwinfo_gpu_temp_c);
@@ -663,7 +686,7 @@ void run_app(bool start_minimized_arg, bool fps_perm_granted) {
     AppConfig cfg = AppConfig::load();
     ui().cfg = cfg;
     if (fps_perm_granted) {
-        ui().status_note = L"Permission saved (no Admin prompt after next sign-in)";
+        ui().status_note.assign(L"Permission saved (no Admin prompt after next sign-in)");
     }
 
     HINSTANCE hinstance = GetModuleHandleW(nullptr);
@@ -693,6 +716,9 @@ void run_app(bool start_minimized_arg, bool fps_perm_granted) {
     }
 
     ui().taskbar_created_msg = RegisterWindowMessageW(L"TaskbarCreated");
+    // Allow TaskbarCreated & single-instance focus even when elevated (UIPI).
+    ChangeWindowMessageFilterEx(hwnd, ui().taskbar_created_msg, MSGFLT_ALLOW, nullptr);
+    ChangeWindowMessageFilterEx(hwnd, WM_SHOW_EXISTING, MSGFLT_ALLOW, nullptr);
     RegisterHotKey(hwnd, HOTKEY_TOGGLE_OV, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_O_KEY);
 
     sync_worker_atomics(cfg);
@@ -700,7 +726,7 @@ void run_app(bool start_minimized_arg, bool fps_perm_granted) {
     ui().controls     = OptionsControls::build(hwnd, hinstance, icon_lg, cfg);
     ui().has_controls = true;
     ui().overlay      = OverlayWindow::create(hinstance, hwnd, cfg);
-    ui().tray         = std::make_unique<TrayIcon>(hwnd, load_app_icon(hinstance, 32));
+    ui().tray         = HeapBox<TrayIcon>::make(hwnd, load_app_icon(hinstance, 32));
 
     if (!start_minimized_arg && !cfg.start_minimized) {
         open_options_window(hwnd);

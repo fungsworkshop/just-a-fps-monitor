@@ -112,17 +112,17 @@ static void test_layout_rounded_and_2digit_vram() {
     auto layout = build_overlay_layout(cfg, snap);
     assert(layout.fps.has_value());
     assert(layout.fps->value == "144");
-    assert(layout.fps_sub.empty());
-    assert(layout.rows.size() == 4);
-    assert(std::string(layout.rows[0].label) == "CPU");
+    assert(layout.fps_sub_count == 0);
+    assert(layout.row_count == 4);
+    assert(std::strcmp(layout.rows[0].label, "CPU") == 0);
     assert(layout.rows[0].spans[0].text == " 38%");
     assert(layout.rows[0].spans[1].text == "  68\xC2\xB0" "C");
-    assert(std::string(layout.rows[1].label) == "RAM");
+    assert(std::strcmp(layout.rows[1].label, "RAM") == 0);
     assert(layout.rows[1].spans[0].text == "14 / 32 GB");
-    assert(std::string(layout.rows[2].label) == "GPU");
+    assert(std::strcmp(layout.rows[2].label, "GPU") == 0);
     assert(layout.rows[2].spans[0].text == " 92%");
     assert(layout.rows[2].spans[1].text == "  77\xC2\xB0" "C");
-    assert(std::string(layout.rows[3].label) == "VRAM");
+    assert(std::strcmp(layout.rows[3].label, "VRAM") == 0);
     assert(layout.rows[3].spans[0].text == "14 / 32 GB");
 }
 
@@ -147,8 +147,8 @@ static void test_hides_disabled_metrics() {
     auto layout = build_overlay_layout(cfg, MetricsSnapshot{});
     assert(!layout.fps.has_value());
     assert(!cfg.any_fps_metric_enabled());
-    assert(layout.rows.size() == 3);
-    assert(layout.rows[0].spans.size() == 1);
+    assert(layout.row_count == 3);
+    assert(layout.rows[0].span_count == 1);
 }
 
 static void test_fps_ring_wraparound() {
@@ -202,7 +202,7 @@ static void test_layout_fps_sub_row() {
 
     auto layout = build_overlay_layout(cfg, snap);
     assert(layout.fps.has_value());
-    assert(layout.fps_sub.size() == 3);
+    assert(layout.fps_sub_count == 3);
     assert(layout.fps_sub[0].text == "1% ");
     assert(layout.fps_sub[1].text == "85");
     assert(layout.fps_sub[2].text == "  8.3 ms");
@@ -214,13 +214,13 @@ static void test_layout_fps_sub_row() {
     assert(cfg.any_fps_metric_enabled());
     auto ft_only = build_overlay_layout(cfg, snap);
     assert(!ft_only.fps.has_value());
-    assert(ft_only.fps_sub.size() == 1);
+    assert(ft_only.fps_sub_count == 1);
     assert(ft_only.fps_sub[0].text == "8.3 ms");
 
     // Missing data placeholders
     cfg.show_fps_1pct_low = true;
     auto empty_sub = build_overlay_layout(cfg, MetricsSnapshot{});
-    assert(empty_sub.fps_sub.size() == 3);
+    assert(empty_sub.fps_sub_count == 3);
     assert(empty_sub.fps_sub[1].text == "--");
     assert(empty_sub.fps_sub[2].text == "  -- ms");
 }

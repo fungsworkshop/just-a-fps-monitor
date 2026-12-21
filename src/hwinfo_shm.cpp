@@ -60,14 +60,14 @@ inline bool eq_ascii_ci(std::string_view a, std::string_view b) {
 }
 
 inline bool starts_with_ascii_ci(std::string_view h, std::string_view prefix) {
-    return h.size() >= prefix.size() && eq_ascii_ci(h.substr(0, prefix.size()), prefix);
+    return h.size() >= prefix.size() && eq_ascii_ci(std::string_view(h.data(), prefix.size()), prefix);
 }
 
 inline bool contains_ascii_ci(std::string_view h, std::string_view needle) {
     if (needle.empty() || h.size() < needle.size()) return false;
     const size_t limit = h.size() - needle.size();
     for (size_t i = 0; i <= limit; ++i) {
-        if (eq_ascii_ci(h.substr(i, needle.size()), needle)) return true;
+        if (eq_ascii_ci(std::string_view(h.data() + i, needle.size()), needle)) return true;
     }
     return false;
 }

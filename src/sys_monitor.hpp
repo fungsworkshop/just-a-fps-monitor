@@ -1,8 +1,8 @@
 #pragma once
 
 #ifdef _WIN32
+#include "small_util.hpp"
 #include <cstdint>
-#include <memory>
 #include <optional>
 
 namespace jfps {
@@ -27,7 +27,7 @@ public:
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    HeapBox<Impl> impl_;
 };
 
 } // namespace jfps

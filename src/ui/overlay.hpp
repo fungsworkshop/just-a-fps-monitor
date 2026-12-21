@@ -3,12 +3,11 @@
 #ifdef _WIN32
 #include "../config.hpp"
 #include "../metrics.hpp"
+#include "../small_util.hpp"
 #include <windows.h>
 #include <cstdint>
-#include <memory>
 #include <optional>
 #include <utility>
-#include <vector>
 
 namespace jfps {
 
@@ -16,7 +15,8 @@ constexpr UINT WM_OVERLAY_MOVED = WM_APP + 105;
 
 class OverlayWindow {
 public:
-    static std::unique_ptr<OverlayWindow> create(HINSTANCE hinstance, HWND owner_hwnd, const AppConfig& cfg);
+    OverlayWindow() = default;
+    static HeapBox<OverlayWindow> create(HINSTANCE hinstance, HWND owner_hwnd, const AppConfig& cfg);
     ~OverlayWindow();
 
     OverlayWindow(const OverlayWindow&) = delete;
@@ -65,7 +65,6 @@ private:
         bool operator==(const BackdropKey& o) const = default;
     };
 
-    OverlayWindow() = default;
     void release_surfaces();
     bool ensure_mem_dc();
     void ensure_fonts(int32_t font_px, int32_t fps_font_px);
@@ -86,7 +85,7 @@ private:
     int32_t                   cur_y_        = 16;
     DibSurface                out_dib_;
     DibSurface                mask_dib_;
-    std::vector<uint32_t>     backdrop_cache_;
+    HeapBuf<uint32_t>         backdrop_cache_;
     std::optional<BackdropKey> backdrop_key_;
     std::optional<RenderKey>   last_key_;
     std::optional<RECT>        last_active_work_;

@@ -3,12 +3,11 @@
 #ifdef _WIN32
 #include "../config.hpp"
 #include "../metrics.hpp"
+#include "../small_util.hpp"
 #include <windows.h>
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <utility>
-#include <vector>
 
 namespace jfps {
 
@@ -63,6 +62,8 @@ void show_options_window(HWND hwnd);
 void hide_options_window(HWND hwnd);
 
 struct OptionsControls {
+    static constexpr size_t MAX_MONITOR_ENTRIES = static_cast<size_t>(MONITOR_MAX_INDEX) + 2;
+
     int32_t dpi            = 96;
     HICON   header_icon    = nullptr;
     HFONT   font_ui        = nullptr;
@@ -95,12 +96,13 @@ struct OptionsControls {
     HWND trk_bg_opacity     = nullptr;
     HWND edt_bg_opacity     = nullptr;
 
-    HWND cmb_monitor        = nullptr;
-    std::vector<int32_t> monitor_values;
-    HWND chk_overlay_unlock = nullptr;
-    HWND cmb_corner         = nullptr;
-    HWND edt_pos_x          = nullptr;
-    HWND edt_pos_y          = nullptr;
+    HWND    cmb_monitor        = nullptr;
+    int32_t monitor_values[MAX_MONITOR_ENTRIES]{};
+    size_t  monitor_count      = 0;
+    HWND    chk_overlay_unlock = nullptr;
+    HWND    cmb_corner         = nullptr;
+    HWND    edt_pos_x          = nullptr;
+    HWND    edt_pos_y          = nullptr;
 
     HWND chk_start_min      = nullptr;
     HWND chk_run_startup    = nullptr;
@@ -130,7 +132,7 @@ struct OptionsControls {
     void read_into_config(AppConfig& cfg) const;
 
     void update_fps_permission_ui(FpsEngine engine);
-    static std::wstring format_status(const std::wstring& gpu_name, FpsEngine engine, const wchar_t* note);
+    static SmallWStr<256> format_status(const wchar_t* gpu_name, FpsEngine engine, const wchar_t* note);
     void set_status_text(const wchar_t* text) const;
     void destroy_resources();
 };

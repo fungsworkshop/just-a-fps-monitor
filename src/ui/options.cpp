@@ -41,7 +41,7 @@ int32_t query_system_dpi() {
     return std::max<int32_t>(96, dpi);
 }
 
-std::string read_edit_utf8(HWND hwnd) {
+SmallStr<256> read_edit_utf8(HWND hwnd) {
     wchar_t buf[64]{};
     int len = GetWindowTextW(hwnd, buf, 64);
     if (len <= 0) return {};
@@ -54,13 +54,14 @@ std::string read_edit_utf8(HWND hwnd) {
 
 void set_text_i32(HWND hwnd, int32_t value) {
     wchar_t buf[24];
-    std::swprintf(buf, 24, L"%d", value);
+    wsprintfW(buf, L"%d", value);
     SetWindowTextW(hwnd, buf);
 }
 
 void set_text_zoom(HWND hwnd, uint32_t zoom_pct) {
+    const uint32_t tenths = (zoom_pct + 5u) / 10u;
     wchar_t buf[16];
-    std::swprintf(buf, 16, L"%.1f", static_cast<double>(zoom_pct) / 100.0);
+    wsprintfW(buf, L"%u.%u", tenths / 10u, tenths % 10u);
     SetWindowTextW(hwnd, buf);
 }
 
@@ -251,7 +252,7 @@ OptionsControls OptionsControls::build(
     }
     for (uint32_t ms : REFRESH_OPTIONS) {
         wchar_t label[32];
-        std::swprintf(label, 32, L"%u ms", ms);
+        wsprintfW(label, L"%u ms", ms);
         SendMessageW(c.cmb_refresh, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
     }
 
@@ -342,21 +343,25 @@ void OptionsControls::refresh_monitor_list(int32_t selected_target) {
     g_syncing.store(true, std::memory_order_seq_cst);
 
     SendMessageW(cmb_monitor, CB_RESETCONTENT, 0, 0);
-    monitor_values.clear();
+    monitor_count = 0;
 
     auto add_item = [&](const wchar_t* label, int32_t value) {
+        if (monitor_count >= MAX_MONITOR_ENTRIES) return;
         SendMessageW(cmb_monitor, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
-        monitor_values.push_back(value);
+        monitor_values[monitor_count++] = value;
     };
 
     add_item(L"Primary Monitor", MONITOR_PRIMARY);
     add_item(L"Follow Active Game", MONITOR_ACTIVE_GAME);
-    for (const auto& mon : enumerate_display_monitors()) {
-        add_item(mon.label.c_str(), mon.index);
+
+    DisplayMonitorInfo mons[MONITOR_MAX_INDEX]{};
+    const size_t n_mons = enumerate_display_monitors(mons, static_cast<size_t>(MONITOR_MAX_INDEX));
+    for (size_t i = 0; i < n_mons; ++i) {
+        add_item(mons[i].label.c_str(), mons[i].index);
     }
 
     size_t sel = 0;
-    for (size_t i = 0; i < monitor_values.size(); ++i) {
+    for (size_t i = 0; i < monitor_count; ++i) {
         if (monitor_values[i] == selected_target) {
             sel = i;
             break;
@@ -388,9 +393,9 @@ void OptionsControls::sync_from_config(const AppConfig& cfg) const {
     set_chk(chk_start_min,      cfg.start_minimized);
     set_chk(chk_run_startup,    cfg.run_at_startup);
 
-    if (cmb_monitor && !monitor_values.empty()) {
+    if (cmb_monitor && monitor_count > 0) {
         size_t mon_idx = 0;
-        for (size_t i = 0; i < monitor_values.size(); ++i) {
+        for (size_t i = 0; i < monitor_count; ++i) {
             if (monitor_values[i] == cfg.monitor_target) {
                 mon_idx = i;
                 break;
@@ -441,7 +446,8 @@ uint32_t OptionsControls::read_zoom_slider_pct() const {
 }
 
 std::optional<uint32_t> OptionsControls::read_zoom_edit() const {
-    return parse_zoom_input(read_edit_utf8(edt_zoom));
+    auto s = read_edit_utf8(edt_zoom);
+    return parse_zoom_input(s.view());
 }
 
 void OptionsControls::sync_position_fields(int32_t x, int32_t y, AnchorCorner anchor) const {
@@ -453,7 +459,7 @@ void OptionsControls::sync_position_fields(int32_t x, int32_t y, AnchorCorner an
 }
 
 std::pair<std::optional<int32_t>, std::optional<int32_t>> OptionsControls::read_position_edits() const {
-    auto parse_i32 = [](const std::string& raw) -> std::optional<int32_t> {
+    auto parse_i32 = [](const SmallStr<256>& raw) -> std::optional<int32_t> {
         const char* p = raw.c_str();
         while (*p == ' ' || *p == '\t') ++p;
         if (*p == '\0') return std::nullopt;
@@ -485,7 +491,7 @@ uint8_t OptionsControls::read_bg_opacity_slider() const {
 }
 
 std::optional<uint8_t> OptionsControls::read_bg_opacity_edit() const {
-    std::string raw = read_edit_utf8(edt_bg_opacity);
+    SmallStr<256> raw = read_edit_utf8(edt_bg_opacity);
     while (!raw.empty() && (raw.back() == ' ' || raw.back() == '%')) raw.pop_back();
     const char* p = raw.c_str();
     while (*p == ' ' || *p == '\t') ++p;
@@ -517,7 +523,7 @@ void OptionsControls::read_into_config(AppConfig& cfg) const {
 
     if (cmb_monitor) {
         LRESULT mon_sel = SendMessageW(cmb_monitor, CB_GETCURSEL, 0, 0);
-        if (mon_sel >= 0 && static_cast<size_t>(mon_sel) < monitor_values.size()) {
+        if (mon_sel >= 0 && static_cast<size_t>(mon_sel) < monitor_count) {
             cfg.monitor_target = monitor_values[static_cast<size_t>(mon_sel)];
         }
     }
@@ -555,17 +561,19 @@ void OptionsControls::update_fps_permission_ui(FpsEngine engine) {
     }
 }
 
-std::wstring OptionsControls::format_status(const std::wstring& gpu_name, FpsEngine engine, const wchar_t* note) {
-    std::wstring out = L"GPU: " + gpu_name + L"\r\n";
+SmallWStr<256> OptionsControls::format_status(const wchar_t* gpu_name, FpsEngine engine, const wchar_t* note) {
+    SmallWStr<256> out(L"GPU: ");
+    out.append(gpu_name ? gpu_name : L"Unknown GPU");
+    out.append(L"\r\n");
     if (engine == FpsEngine::PermissionRequired) {
-        out += fps_engine_description(engine);
+        out.append(fps_engine_description(engine));
     } else {
-        out += L"Game FPS: ";
-        out += fps_engine_description(engine);
+        out.append(L"Game FPS: ");
+        out.append(fps_engine_description(engine));
     }
     if (note && note[0] != L'\0') {
-        out += L"\r\n";
-        out += note;
+        out.append(L"\r\n");
+        out.append(note);
     }
     return out;
 }

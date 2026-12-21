@@ -11,19 +11,30 @@ echo.
 if not exist build mkdir build
 if not exist dist mkdir dist
 
-REM 1. Prefer MinGW-w64 g++ if on PATH
+REM 1. Prefer MinGW-w64 g++ + gcc if on PATH
 where g++ >nul 2>&1
 if not errorlevel 1 (
-    echo [INFO] Found g++ on PATH. Building with MinGW-w64...
+    echo [INFO] Found g++ on PATH. Building with MinGW-w64 ^(zero libstdc++^)...
+    if not exist build\ui mkdir build\ui
     windres -I resources -I src -i resources\app.rc -o build\app_rc.o -O coff
     if errorlevel 1 goto :fail
-    g++ -std=c++20 -Os -Wall -Wextra -ffunction-sections -fdata-sections ^
-        -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_WIN32_WINNT=0x0A00 ^
-        src\main.cpp src\config.cpp src\metrics.cpp src\win_util.cpp src\hwinfo_shm.cpp ^
-        src\fps_monitor.cpp src\sys_monitor.cpp src\gpu_monitor.cpp ^
-        src\ui\overlay.cpp src\ui\tray.cpp src\ui\options.cpp src\ui\app.cpp ^
-        build\app_rc.o -municode -mwindows -s -Wl,--gc-sections -static -static-libgcc -static-libstdc++ ^
-        -luser32 -lgdi32 -lshell32 -lcomctl32 -ladvapi32 -lole32 -loleaut32 -lpdh ^
+    for %%F in (main config metrics win_util hwinfo_shm fps_monitor sys_monitor gpu_monitor) do (
+        g++ -std=c++20 -Os -Wall -Wextra -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffunction-sections -fdata-sections ^
+            -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_WIN32_WINNT=0x0A00 ^
+            -c src\%%F.cpp -o build\%%F.o
+        if errorlevel 1 goto :fail
+    )
+    for %%F in (overlay tray options app) do (
+        g++ -std=c++20 -Os -Wall -Wextra -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffunction-sections -fdata-sections ^
+            -DUNICODE -D_UNICODE -DWIN32_LEAN_AND_MEAN -DNOMINMAX -D_WIN32_WINNT=0x0A00 ^
+            -c src\ui\%%F.cpp -o build\ui\%%F.o
+        if errorlevel 1 goto :fail
+    )
+    gcc build\main.o build\config.o build\metrics.o build\win_util.o build\hwinfo_shm.o ^
+        build\fps_monitor.o build\sys_monitor.o build\gpu_monitor.o ^
+        build\ui\overlay.o build\ui\tray.o build\ui\options.o build\ui\app.o ^
+        build\app_rc.o -municode -mwindows -s -Wl,--gc-sections -static-libgcc ^
+        -luser32 -lgdi32 -lshell32 -lcomctl32 -ladvapi32 ^
         -o dist\just-a-fps-monitor.exe
     if errorlevel 1 goto :fail
     goto :done
@@ -53,15 +64,15 @@ rc /nologo /I resources /I src /fo build\app.res resources\app.rc
 if errorlevel 1 goto :fail
 
 echo [INFO] Compiling Just a FPS monitor with MSVC...
-cl /nologo /std:c++20 /O1 /GL /MT /EHsc /W4 /utf-8 ^
-   /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /D_CRT_SECURE_NO_WARNINGS ^
+cl /nologo /std:c++20 /O1 /GL /MT /EHs-c- /GR- /Zc:threadSafeInit- /W4 /utf-8 ^
+   /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /DNOMINMAX /D_WIN32_WINNT=0x0A00 /D_CRT_SECURE_NO_WARNINGS /D_HAS_EXCEPTIONS=0 ^
    /Fobuild\ /Fedist\just-a-fps-monitor.exe ^
    src\main.cpp src\config.cpp src\metrics.cpp src\win_util.cpp src\hwinfo_shm.cpp ^
    src\fps_monitor.cpp src\sys_monitor.cpp src\gpu_monitor.cpp ^
    src\ui\overlay.cpp src\ui\tray.cpp src\ui\options.cpp src\ui\app.cpp ^
    build\app.res ^
    /link /SUBSYSTEM:WINDOWS /LTCG /OPT:REF /OPT:ICF /MANIFEST:NO ^
-   user32.lib gdi32.lib shell32.lib comctl32.lib advapi32.lib ole32.lib oleaut32.lib pdh.lib
+   user32.lib gdi32.lib shell32.lib comctl32.lib advapi32.lib
 if errorlevel 1 goto :fail
 
 :done

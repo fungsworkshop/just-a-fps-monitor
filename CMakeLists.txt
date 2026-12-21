@@ -26,16 +26,16 @@ if(WIN32)
 
     if(MSVC)
         set_property(TARGET just-a-fps-monitor PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-        target_compile_definitions(just-a-fps-monitor PRIVATE _CRT_SECURE_NO_WARNINGS)
-        target_compile_options(just-a-fps-monitor PRIVATE /W4 /O1 /GL /utf-8 /EHsc)
+        target_compile_definitions(just-a-fps-monitor PRIVATE _CRT_SECURE_NO_WARNINGS _HAS_EXCEPTIONS=0)
+        target_compile_options(just-a-fps-monitor PRIVATE /W4 /O1 /GL /utf-8 /EHs-c- /GR- /Zc:threadSafeInit-)
         target_link_options(just-a-fps-monitor PRIVATE /LTCG /OPT:REF /OPT:ICF /MANIFEST:NO)
     else()
-        target_compile_options(just-a-fps-monitor PRIVATE -Wall -Wextra -Os -ffunction-sections -fdata-sections -municode)
-        target_link_options(just-a-fps-monitor PRIVATE -municode -mwindows -s -Wl,--gc-sections -static -static-libgcc -static-libstdc++)
+        target_compile_options(just-a-fps-monitor PRIVATE -Wall -Wextra -Os -fno-exceptions -fno-rtti -fno-threadsafe-statics -ffunction-sections -fdata-sections -municode)
+        target_link_options(just-a-fps-monitor PRIVATE -municode -mwindows -s -Wl,--gc-sections -static-libgcc)
     endif()
 
     target_link_libraries(just-a-fps-monitor PRIVATE
-        user32 gdi32 shell32 comctl32 advapi32 ole32 oleaut32 pdh
+        user32 gdi32 shell32 comctl32 advapi32
     )
 endif()
 
@@ -51,8 +51,8 @@ if(WIN32)
     target_link_libraries(unit_tests PRIVATE user32 advapi32 shell32)
 endif()
 if(MSVC)
-    target_compile_definitions(unit_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
-    target_compile_options(unit_tests PRIVATE /W4 /utf-8 /EHsc /UNDEBUG)
+    target_compile_definitions(unit_tests PRIVATE _CRT_SECURE_NO_WARNINGS _HAS_EXCEPTIONS=0)
+    target_compile_options(unit_tests PRIVATE /W4 /utf-8 /EHs-c- /GR- /UNDEBUG)
 else()
-    target_compile_options(unit_tests PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+    target_compile_options(unit_tests PRIVATE -Wall -Wextra -Werror -fno-exceptions -fno-rtti -UNDEBUG)
 endif()

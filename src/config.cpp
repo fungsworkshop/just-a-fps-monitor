@@ -1,9 +1,6 @@
 #include "config.hpp"
 
 #include <algorithm>
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
 
 #ifdef _WIN32
 #include "win_util.hpp"
@@ -12,10 +9,24 @@
 
 namespace jfps {
 
-std::string format_zoom_value(uint32_t zoom_pct) {
+SmallStr<16> format_zoom_value(uint32_t zoom_pct) {
+    const uint32_t tenths = (zoom_pct + 5u) / 10u;
+    const uint32_t whole  = tenths / 10u;
+    const uint32_t frac   = tenths % 10u;
     char buf[16];
-    std::snprintf(buf, sizeof(buf), "%.1f", static_cast<double>(zoom_pct) / 100.0);
-    return std::string(buf);
+    size_t pos = 0;
+    char digits[12];
+    size_t nd = 0;
+    uint32_t w = whole;
+    do {
+        digits[nd++] = static_cast<char>('0' + (w % 10u));
+        w /= 10u;
+    } while (w > 0);
+    while (nd > 0) buf[pos++] = digits[--nd];
+    buf[pos++] = '.';
+    buf[pos++] = static_cast<char>('0' + frac);
+    buf[pos]   = '\0';
+    return SmallStr<16>(buf);
 }
 
 std::optional<uint32_t> parse_zoom_input(std::string_view raw) {
@@ -30,21 +41,46 @@ std::optional<uint32_t> parse_zoom_input(std::string_view raw) {
         return std::nullopt;
     }
 
-    char tmp[36];
-    for (size_t i = 0; i < raw.size(); ++i) tmp[i] = raw[i];
-    tmp[raw.size()] = '\0';
+    size_t i = 0;
+    if (raw[i] == '+') {
+        ++i;
+        if (i >= raw.size()) return std::nullopt;
+    }
 
-    char* end = nullptr;
-    double val = std::strtod(tmp, &end);
-    if (end == tmp || *end != '\0' || !std::isfinite(val) || val <= 0.0) {
+    uint64_t whole = 0;
+    uint64_t frac  = 0;
+    uint64_t frac_scale = 1;
+    bool seen_digit = false;
+    bool seen_dot   = false;
+
+    for (; i < raw.size(); ++i) {
+        const char c = raw[i];
+        if (c >= '0' && c <= '9') {
+            seen_digit = true;
+            const uint32_t d = static_cast<uint32_t>(c - '0');
+            if (!seen_dot) {
+                if (whole < 1000000ULL) whole = whole * 10ULL + d;
+            } else if (frac_scale < 100000ULL) {
+                frac = frac * 10ULL + d;
+                frac_scale *= 10ULL;
+            }
+        } else if (c == '.' && !seen_dot) {
+            seen_dot = true;
+        } else {
+            return std::nullopt;
+        }
+    }
+    if (!seen_digit || (whole == 0 && frac == 0)) {
         return std::nullopt;
     }
 
-    double pct_d = std::round(val * 100.0);
-    uint32_t raw_pct = pct_d >= static_cast<double>(ZOOM_MAX_PCT)
+    // Convert whole + frac/frac_scale into rounded percentage (x100).
+    const uint64_t frac_pct = (frac * 100ULL + frac_scale / 2ULL) / frac_scale;
+    const uint64_t total_pct = whole * 100ULL + frac_pct;
+    const uint32_t raw_pct = (total_pct >= static_cast<uint64_t>(ZOOM_MAX_PCT))
         ? ZOOM_MAX_PCT
-        : static_cast<uint32_t>(std::max(0.0, pct_d));
-    uint32_t clamped = std::clamp(raw_pct, ZOOM_MIN_PCT, ZOOM_MAX_PCT);
+        : static_cast<uint32_t>(total_pct);
+    const uint32_t clamped = std::clamp(raw_pct, ZOOM_MIN_PCT, ZOOM_MAX_PCT);
     return ((clamped + ZOOM_STEP_PCT / 2) / ZOOM_STEP_PCT) * ZOOM_STEP_PCT;
 }
 
@@ -122,9 +158,11 @@ void sync_startup_key(bool enable) {
         return;
     }
     if (enable) {
-        std::wstring exe = current_exe_wide();
+        auto exe = current_exe_wide();
         if (!exe.empty()) {
-            std::wstring cmd = L"\"" + exe + L"\" --minimized";
+            SmallWStr<1100> cmd(L"\"");
+            cmd.append(exe.c_str(), exe.size());
+            cmd.append(L"\" --minimized");
             RegSetValueExW(
                 hkey,
                 REG_RUN_VALUE,

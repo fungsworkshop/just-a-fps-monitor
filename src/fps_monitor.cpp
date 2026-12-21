@@ -1,7 +1,6 @@
 #include "fps_monitor.hpp"
 
 #include <algorithm>
-#include <vector>
 
 #ifdef _WIN32
 #include <evntcons.h>
@@ -25,7 +24,7 @@ static_assert((FpsCalculator::MAX_STORED_FRAMES & RING_MASK) == 0, "MAX_STORED_F
 
 void FpsCalculator::record_frame(uint64_t ts_ns) {
     if (ring_.empty()) {
-        ring_.resize(MAX_STORED_FRAMES);
+        if (!ring_.resize(MAX_STORED_FRAMES)) return;
     }
     if (count_ > 0) {
         const uint64_t last = ring_[(head_ + count_ - 1) & RING_MASK];
@@ -175,27 +174,47 @@ inline uint64_t qpc_to_ns(uint64_t qpc, uint64_t freq) {
 }
 
 struct PidFrameTracker {
-    std::vector<std::pair<uint64_t, FpsCalculator>> swapchains;
+    static constexpr size_t MAX_SWAPCHAINS = 6;
+    struct SwapchainSlot {
+        uint64_t      id = 0;
+        FpsCalculator calc;
+        bool          active = false;
+    };
+
+    SwapchainSlot slots[MAX_SWAPCHAINS];
+    size_t        slot_count = 0;
     FpsCalculator fallback_calc;
 
     void clear() {
-        swapchains.clear();
+        for (size_t i = 0; i < MAX_SWAPCHAINS; ++i) {
+            slots[i].active = false;
+            slots[i].calc.clear();
+        }
+        slot_count = 0;
         fallback_calc.clear();
     }
 
     void record_swapchain(uint64_t swapchain, uint64_t ts_ns) {
-        for (auto& [sc, calc] : swapchains) {
-            if (sc == swapchain) {
-                calc.record_frame(ts_ns);
+        for (size_t i = 0; i < slot_count; ++i) {
+            if (slots[i].active && slots[i].id == swapchain) {
+                slots[i].calc.record_frame(ts_ns);
                 return;
             }
         }
-        if (swapchains.size() >= 6) {
-            swapchains.erase(swapchains.begin());
+        if (slot_count >= MAX_SWAPCHAINS) {
+            // Evict oldest slot (index 0) and shift down.
+            for (size_t i = 1; i < MAX_SWAPCHAINS; ++i) {
+                slots[i - 1].id     = slots[i].id;
+                slots[i - 1].active = slots[i].active;
+                slots[i - 1].calc   = std::move(slots[i].calc);
+            }
+            slot_count = MAX_SWAPCHAINS - 1;
         }
-        FpsCalculator calc;
-        calc.record_frame(ts_ns);
-        swapchains.emplace_back(swapchain, std::move(calc));
+        auto& s = slots[slot_count++];
+        s.id     = swapchain;
+        s.active = true;
+        s.calc.clear();
+        s.calc.record_frame(ts_ns);
     }
 
     void record_fallback(uint64_t ts_ns) {
@@ -204,16 +223,27 @@ struct PidFrameTracker {
 
     FpsStats compute(uint64_t now_ns, bool include_1pct_low) {
         FpsStats best;
-        for (auto& [sc, calc] : swapchains) {
-            FpsStats st = calc.compute_stats(now_ns, include_1pct_low);
+        size_t write = 0;
+        for (size_t i = 0; i < slot_count; ++i) {
+            if (!slots[i].active) continue;
+            FpsStats st = slots[i].calc.compute_stats(now_ns, include_1pct_low);
             if (st.fps.has_value() && (!best.fps.has_value() || *st.fps > *best.fps)) {
                 best = st;
             }
+            if (!slots[i].calc.empty()) {
+                if (write != i) {
+                    slots[write].id     = slots[i].id;
+                    slots[write].active = true;
+                    slots[write].calc   = std::move(slots[i].calc);
+                }
+                ++write;
+            }
         }
-        swapchains.erase(
-            std::remove_if(swapchains.begin(), swapchains.end(),
-                           [](const auto& p) { return p.second.empty(); }),
-            swapchains.end());
+        for (size_t i = write; i < slot_count; ++i) {
+            slots[i].active = false;
+            slots[i].calc.clear();
+        }
+        slot_count = write;
 
         if (best.fps.has_value()) return best;
         return fallback_calc.compute_stats(now_ns, include_1pct_low);
@@ -290,29 +320,28 @@ void WINAPI etw_event_callback(PEVENT_RECORD record) {
     }
 }
 
-std::vector<uint8_t> build_trace_properties_buf() {
-    const size_t props_size = sizeof(EVENT_TRACE_PROPERTIES);
-    const size_t name_bytes = (std::wcslen(ETW_SESSION_NAME) + 1) * sizeof(wchar_t);
-    const size_t total_size = props_size + name_bytes + 64;
-    std::vector<uint8_t> buf(total_size, 0);
+struct TracePropsBuf {
+    alignas(EVENT_TRACE_PROPERTIES) uint8_t raw[sizeof(EVENT_TRACE_PROPERTIES) + 128]{};
 
-    auto* props = reinterpret_cast<EVENT_TRACE_PROPERTIES*>(buf.data());
-    props->Wnode.BufferSize    = static_cast<ULONG>(total_size);
-    props->Wnode.Flags         = WNODE_FLAG_TRACED_GUID;
-    props->Wnode.ClientContext = 1; // QPC clock
-    props->BufferSize          = 64;
-    props->MinimumBuffers      = 2;
-    props->MaximumBuffers      = 8;
-    props->FlushTimer          = 1;
-    props->LogFileMode         = EVENT_TRACE_REAL_TIME_MODE;
-    props->LoggerNameOffset    = static_cast<ULONG>(props_size);
-    return buf;
-}
+    EVENT_TRACE_PROPERTIES* init() {
+        std::memset(raw, 0, sizeof(raw));
+        auto* props = reinterpret_cast<EVENT_TRACE_PROPERTIES*>(raw);
+        props->Wnode.BufferSize    = static_cast<ULONG>(sizeof(raw));
+        props->Wnode.Flags         = WNODE_FLAG_TRACED_GUID;
+        props->Wnode.ClientContext = 1; // QPC clock
+        props->BufferSize          = 64;
+        props->MinimumBuffers      = 2;
+        props->MaximumBuffers      = 8;
+        props->FlushTimer          = 1;
+        props->LogFileMode         = EVENT_TRACE_REAL_TIME_MODE;
+        props->LoggerNameOffset    = static_cast<ULONG>(sizeof(EVENT_TRACE_PROPERTIES));
+        return props;
+    }
+};
 
 void stop_named_session() {
-    auto buf = build_trace_properties_buf();
-    auto* props = reinterpret_cast<EVENT_TRACE_PROPERTIES*>(buf.data());
-    ControlTraceW(0, ETW_SESSION_NAME, props, EVENT_TRACE_CONTROL_STOP);
+    TracePropsBuf buf;
+    ControlTraceW(0, ETW_SESSION_NAME, buf.init(), EVENT_TRACE_CONTROL_STOP);
 }
 
 DWORD WINAPI etw_consumer_thread(LPVOID param) {
@@ -338,8 +367,8 @@ FpsMonitor::~FpsMonitor() {
 bool FpsMonitor::try_start_etw() {
     stop_named_session();
 
-    auto props_buf = build_trace_properties_buf();
-    auto* props = reinterpret_cast<EVENT_TRACE_PROPERTIES*>(props_buf.data());
+    TracePropsBuf props_buf;
+    EVENT_TRACE_PROPERTIES* props = props_buf.init();
     TRACEHANDLE sess_handle = 0;
 
     if (StartTraceW(&sess_handle, ETW_SESSION_NAME, props) != ERROR_SUCCESS) {

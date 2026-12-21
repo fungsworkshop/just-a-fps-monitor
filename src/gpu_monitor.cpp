@@ -1,11 +1,10 @@
 #include "gpu_monitor.hpp"
 
 #ifdef _WIN32
+#include "pdh_dyn.hpp"
 #include "win_util.hpp"
 #include <windows.h>
 #include <dxgi.h>
-#include <pdh.h>
-#include <pdhmsg.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -13,7 +12,7 @@
 #include <cstring>
 #include <cwchar>
 #include <string_view>
-#include <vector>
+#include <utility>
 
 namespace jfps {
 namespace {
@@ -42,14 +41,17 @@ public:
     using FnMemInfo       = NvmlReturn (*)(NvmlDevice, NvmlMemory*);
     using FnTemp          = NvmlReturn (*)(NvmlDevice, unsigned int, unsigned int*);
 
-    std::string name;
+    SmallStr<128> name;
 
-    static std::unique_ptr<NvmlBackend> try_init() {
+    NvmlBackend() = default;
+
+    static HeapBox<NvmlBackend> try_init() {
         DynLib lib = DynLib::load(L"nvml.dll");
         if (!lib.valid()) {
             wchar_t pf[MAX_PATH] = L"C:\\Program Files";
             GetEnvironmentVariableW(L"ProgramFiles", pf, MAX_PATH);
-            std::wstring path = std::wstring(pf) + L"\\NVIDIA Corporation\\NVSMI\\nvml.dll";
+            SmallWStr<MAX_PATH + 64> path(pf);
+            path.append(L"\\NVIDIA Corporation\\NVSMI\\nvml.dll");
             lib = DynLib::load(path.c_str());
         }
         if (!lib.valid()) return nullptr;
@@ -96,18 +98,22 @@ public:
         }
 
         char name_buf[96]{};
-        std::string gpu_name = "NVIDIA GPU";
+        SmallStr<128> gpu_name("NVIDIA GPU");
         if (fn_name(best_dev, name_buf, sizeof(name_buf)) == NVML_SUCCESS) {
             name_buf[sizeof(name_buf) - 1] = '\0';
-            std::string s(name_buf);
+            SmallStr<128> s(name_buf);
             while (!s.empty() && (s.back() == ' ' || s.back() == '\r' || s.back() == '\n')) s.pop_back();
-            if (!s.empty()) gpu_name = std::move(s);
+            if (!s.empty()) gpu_name = s;
         }
 
-        auto ptr = std::unique_ptr<NvmlBackend>(new NvmlBackend());
+        auto ptr = HeapBox<NvmlBackend>::make();
+        if (!ptr) {
+            fn_shutdown();
+            return nullptr;
+        }
         ptr->lib_         = std::move(lib);
         ptr->device_      = best_dev;
-        ptr->name         = std::move(gpu_name);
+        ptr->name         = gpu_name;
         ptr->fn_shutdown_ = fn_shutdown;
         ptr->fn_util_     = fn_util;
         ptr->fn_mem_      = fn_mem;
@@ -138,7 +144,6 @@ public:
     }
 
 private:
-    NvmlBackend() = default;
     DynLib      lib_;
     NvmlDevice  device_      = nullptr;
     FnShutdown  fn_shutdown_ = nullptr;
@@ -200,7 +205,9 @@ public:
     using FnOdnTempGet  = int (*)(AdlContext, int, int, int*);
     using FnOdnPerfGet  = int (*)(AdlContext, int, AdlOdnPerformanceStatus*);
 
-    static std::unique_ptr<AdlBackend> try_init() {
+    AdlBackend() = default;
+
+    static HeapBox<AdlBackend> try_init() {
         DynLib lib = DynLib::load(L"atiadlxx.dll");
         if (!lib.valid()) return nullptr;
 
@@ -223,7 +230,11 @@ public:
             return nullptr;
         }
 
-        std::vector<AdapterInfo> infos(static_cast<size_t>(count));
+        HeapBuf<AdapterInfo> infos;
+        if (!infos.resize(static_cast<size_t>(count))) {
+            fn_destroy(ctx);
+            return nullptr;
+        }
         std::memset(infos.data(), 0, infos.size() * sizeof(AdapterInfo));
         if (fn_info(ctx, infos.data(), static_cast<int>(infos.size() * sizeof(AdapterInfo))) != ADL_OK) {
             fn_destroy(ctx);
@@ -231,14 +242,16 @@ public:
         }
 
         int adapter_idx = -1;
-        for (const auto& info : infos) {
+        for (size_t i = 0; i < infos.size(); ++i) {
+            const auto& info = infos[i];
             if (info.exist && (info.vendor_id == 1002 || info.vendor_id == 0x1002)) {
                 adapter_idx = info.adapter_index;
                 break;
             }
         }
         if (adapter_idx < 0) {
-            for (const auto& info : infos) {
+            for (size_t i = 0; i < infos.size(); ++i) {
+                const auto& info = infos[i];
                 if (info.exist) {
                     adapter_idx = info.adapter_index;
                     break;
@@ -250,7 +263,11 @@ public:
             return nullptr;
         }
 
-        auto ptr = std::unique_ptr<AdlBackend>(new AdlBackend());
+        auto ptr = HeapBox<AdlBackend>::make();
+        if (!ptr) {
+            fn_destroy(ctx);
+            return nullptr;
+        }
         ptr->lib_         = std::move(lib);
         ptr->ctx_         = ctx;
         ptr->adapter_idx_ = adapter_idx;
@@ -300,7 +317,6 @@ public:
     }
 
 private:
-    AdlBackend() = default;
     DynLib        lib_;
     AdlContext    ctx_         = nullptr;
     int           adapter_idx_ = 0;
@@ -311,16 +327,16 @@ private:
 };
 
 // ============================================================================
-// 3. Universal DXGI Adapter Info + PDH WDDM 2.0+ GPU Counters
+// 3. Universal DXGI Adapter Info + Lazy PDH WDDM 2.0+ GPU Counters
 // ============================================================================
 constexpr IID kIidIDXGIFactory1 = {
     0x770aae78, 0xf26f, 0x4dba, {0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}
 };
 
 struct PrimaryAdapter {
-    std::string name;
-    LUID        luid{};
-    float       total_vram_gb = 0.0f;
+    SmallStr<128> name;
+    LUID          luid{};
+    float         total_vram_gb = 0.0f;
 };
 
 std::optional<PrimaryAdapter> detect_primary_adapter() {
@@ -349,11 +365,12 @@ std::optional<PrimaryAdapter> detect_primary_adapter() {
                 if (!best.has_value() || score > best_score) {
                     best_score = score;
                     PrimaryAdapter pa;
-                    pa.name = wide_to_utf8(desc.Description);
+                    auto utf8 = wide_to_utf8(desc.Description);
+                    pa.name.assign(utf8.view());
                     while (!pa.name.empty() && pa.name.back() == ' ') pa.name.pop_back();
                     pa.luid = desc.AdapterLuid;
                     pa.total_vram_gb = static_cast<float>(static_cast<double>(vram) / BYTES_PER_GB);
-                    best = std::move(pa);
+                    best = pa;
                 }
             }
         }
@@ -380,43 +397,53 @@ inline bool contains_ascii_ci_w(std::wstring_view haystack, std::wstring_view ne
 
 class PdhGpuCounters {
 public:
-    static std::unique_ptr<PdhGpuCounters> try_open(std::optional<LUID> luid) {
+    PdhGpuCounters() = default;
+
+    static HeapBox<PdhGpuCounters> try_open(std::optional<LUID> luid) {
+        PdhApi api;
+        if (!api.load()) return nullptr;
+
         PDH_HQUERY query = nullptr;
-        if (PdhOpenQueryW(nullptr, 0, &query) != ERROR_SUCCESS) return nullptr;
+        if (api.open_query(nullptr, 0, &query) != ERROR_SUCCESS) return nullptr;
 
         PDH_HCOUNTER c3d = nullptr;
-        bool ok3d = PdhAddEnglishCounterW(query, L"\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &c3d) == ERROR_SUCCESS;
+        bool ok3d = api.add_english(query, L"\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &c3d) == ERROR_SUCCESS;
 
         PDH_HCOUNTER cvram = nullptr;
-        bool okvram = PdhAddEnglishCounterW(query, L"\\GPU Adapter Memory(*)\\Dedicated Usage", 0, &cvram) == ERROR_SUCCESS;
+        bool okvram = api.add_english(query, L"\\GPU Adapter Memory(*)\\Dedicated Usage", 0, &cvram) == ERROR_SUCCESS;
 
         if (!ok3d && !okvram) {
-            PdhCloseQuery(query);
+            api.close_query(query);
             return nullptr;
         }
-        PdhCollectQueryData(query);
+        api.collect(query);
 
-        auto ptr = std::unique_ptr<PdhGpuCounters>(new PdhGpuCounters());
-        ptr->query_ = query;
-        ptr->counter_3d_ = ok3d ? c3d : nullptr;
+        auto ptr = HeapBox<PdhGpuCounters>::make();
+        if (!ptr) {
+            api.close_query(query);
+            return nullptr;
+        }
+        ptr->api_          = std::move(api);
+        ptr->query_        = query;
+        ptr->counter_3d_   = ok3d ? c3d : nullptr;
         ptr->counter_vram_ = okvram ? cvram : nullptr;
         ptr->buf_.resize(8192);
         if (luid.has_value()) {
             wchar_t flt[48];
-            std::swprintf(flt, 48, L"luid_0x%08x_0x%08x",
-                          static_cast<unsigned int>(luid->HighPart),
-                          static_cast<unsigned int>(luid->LowPart));
-            ptr->luid_filter_ = flt;
+            wsprintfW(flt, L"luid_0x%08x_0x%08x",
+                      static_cast<unsigned int>(luid->HighPart),
+                      static_cast<unsigned int>(luid->LowPart));
+            ptr->luid_filter_.assign(flt);
         }
         return ptr;
     }
 
     ~PdhGpuCounters() {
-        if (query_) PdhCloseQuery(query_);
+        if (query_ && api_.close_query) api_.close_query(query_);
     }
 
     std::pair<std::optional<float>, std::optional<float>> sample() {
-        if (PdhCollectQueryData(query_) != ERROR_SUCCESS) return {std::nullopt, std::nullopt};
+        if (api_.collect(query_) != ERROR_SUCCESS) return {std::nullopt, std::nullopt};
         std::optional<float> usage;
         if (auto v = collect_sum(counter_3d_)) {
             usage = std::clamp(static_cast<float>(*v), 0.0f, 100.0f);
@@ -429,18 +456,16 @@ public:
     }
 
 private:
-    PdhGpuCounters() = default;
-
     std::optional<double> collect_sum(PDH_HCOUNTER counter) {
         if (!counter) return std::nullopt;
         DWORD buf_size = static_cast<DWORD>(buf_.size());
         DWORD count = 0;
-        PDH_STATUS st = PdhGetFormattedCounterArrayW(
+        PDH_STATUS st = api_.get_fmt_array(
             counter, PDH_FMT_DOUBLE, &buf_size, &count,
             reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buf_.data()));
         if (st == static_cast<PDH_STATUS>(PDH_MORE_DATA)) {
-            buf_.resize(buf_size);
-            st = PdhGetFormattedCounterArrayW(
+            if (!buf_.resize(buf_size)) return std::nullopt;
+            st = api_.get_fmt_array(
                 counter, PDH_FMT_DOUBLE, &buf_size, &count,
                 reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buf_.data()));
         }
@@ -462,7 +487,7 @@ private:
             if (!luid_filter_.empty() && items[i].szName) {
                 size_t len = 0;
                 while (len < 256 && items[i].szName[len] != L'\0') ++len;
-                if (contains_ascii_ci_w(std::wstring_view(items[i].szName, len), luid_filter_)) {
+                if (contains_ascii_ci_w(std::wstring_view(items[i].szName, len), luid_filter_.view())) {
                     filtered_sum += val;
                     filtered_any = true;
                 }
@@ -473,24 +498,39 @@ private:
         return std::nullopt;
     }
 
-    PDH_HQUERY           query_        = nullptr;
-    PDH_HCOUNTER         counter_3d_   = nullptr;
-    PDH_HCOUNTER         counter_vram_ = nullptr;
-    std::wstring         luid_filter_;
-    std::vector<uint8_t> buf_;
+    PdhApi           api_;
+    PDH_HQUERY       query_        = nullptr;
+    PDH_HCOUNTER     counter_3d_   = nullptr;
+    PDH_HCOUNTER     counter_vram_ = nullptr;
+    SmallWStr<48>    luid_filter_;
+    HeapBuf<uint8_t> buf_;
 };
 
 } // namespace
 
 struct GpuMonitor::Impl {
-    std::unique_ptr<NvmlBackend>    nvml;
-    std::unique_ptr<AdlBackend>     adl;
-    std::string                     dxgi_name = "Unknown GPU";
-    std::optional<float>            dxgi_total_vram_gb;
-    std::unique_ptr<PdhGpuCounters> pdh;
+    bool                    initialized = false;
+    HeapBox<NvmlBackend>    nvml;
+    HeapBox<AdlBackend>     adl;
+    SmallStr<128>           dxgi_name{"Not active (GPU metrics off)"};
+    std::optional<float>    dxgi_total_vram_gb;
+    HeapBox<PdhGpuCounters> pdh;
 };
 
-GpuMonitor::GpuMonitor() : impl_(std::make_unique<Impl>()) {
+GpuMonitor::GpuMonitor() : impl_(HeapBox<Impl>::make()) {}
+
+GpuMonitor::~GpuMonitor() = default;
+
+bool GpuMonitor::is_initialized() const {
+    return impl_ && impl_->initialized;
+}
+
+bool GpuMonitor::ensure_initialized() {
+    if (!impl_) return false;
+    if (impl_->initialized) return true;
+    impl_->initialized = true;
+    impl_->dxgi_name.assign("Unknown GPU");
+
     impl_->nvml = NvmlBackend::try_init();
     if (!impl_->nvml) {
         auto dxgi = detect_primary_adapter();
@@ -498,26 +538,37 @@ GpuMonitor::GpuMonitor() : impl_(std::make_unique<Impl>()) {
 
         std::optional<LUID> luid;
         if (dxgi.has_value()) {
-            if (!dxgi->name.empty()) impl_->dxgi_name = std::move(dxgi->name);
+            if (!dxgi->name.empty()) impl_->dxgi_name = dxgi->name;
             luid = dxgi->luid;
             if (dxgi->total_vram_gb > 0.0f) impl_->dxgi_total_vram_gb = dxgi->total_vram_gb;
         }
         impl_->pdh = PdhGpuCounters::try_open(luid);
     }
+    return true;
 }
 
-GpuMonitor::~GpuMonitor() = default;
+void GpuMonitor::release() {
+    if (!impl_ || !impl_->initialized) return;
+    impl_->nvml.reset();
+    impl_->adl.reset();
+    impl_->pdh.reset();
+    impl_->dxgi_total_vram_gb.reset();
+    impl_->dxgi_name.assign("Not active (GPU metrics off)");
+    impl_->initialized = false;
+}
 
 bool GpuMonitor::needs_hwinfo_temp() const {
-    return !impl_->nvml && !impl_->adl;
+    return impl_ && impl_->initialized && !impl_->nvml && !impl_->adl;
 }
 
-const std::string& GpuMonitor::gpu_name() const {
-    return impl_->nvml ? impl_->nvml->name : impl_->dxgi_name;
+const char* GpuMonitor::gpu_name() const {
+    if (!impl_) return "Unknown GPU";
+    return impl_->nvml ? impl_->nvml->name.c_str() : impl_->dxgi_name.c_str();
 }
 
 GpuSample GpuMonitor::sample(std::optional<float> hwinfo_gpu_temp) {
     GpuSample out;
+    if (!impl_ || !impl_->initialized) return out;
     out.vram_total_gb = impl_->dxgi_total_vram_gb;
 
     if (impl_->nvml) {

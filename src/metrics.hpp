@@ -1,11 +1,10 @@
 #pragma once
 
 #include "config.hpp"
+#include "small_util.hpp"
 
 #include <cstdint>
 #include <optional>
-#include <string>
-#include <vector>
 
 namespace jfps {
 
@@ -52,26 +51,51 @@ struct Rgb {
 };
 
 struct MetricSpan {
-    std::string text;
-    Rgb         color;
+    SmallStr<24> text;
+    Rgb          color;
 };
 
 struct StatRow {
-    const char*             label = "";
-    Rgb                     label_color;
-    std::vector<MetricSpan> spans;
+    const char* label = "";
+    Rgb         label_color;
+    MetricSpan  spans[2]{};
+    size_t      span_count = 0;
+
+    void add_span(const char* s, Rgb c) {
+        if (span_count < 2) {
+            spans[span_count].text.assign(s);
+            spans[span_count].color = c;
+            ++span_count;
+        }
+    }
 };
 
 struct FpsHeader {
-    std::string value;
-    Rgb         value_color;
-    Rgb         tag_color;
+    SmallStr<16> value;
+    Rgb          value_color;
+    Rgb          tag_color;
 };
 
 struct OverlayLayout {
     std::optional<FpsHeader> fps;
-    std::vector<MetricSpan>  fps_sub;
-    std::vector<StatRow>     rows;
+    MetricSpan               fps_sub[3]{};
+    size_t                   fps_sub_count = 0;
+    StatRow                  rows[4]{};
+    size_t                   row_count = 0;
+
+    void add_fps_sub(const char* s, Rgb c) {
+        if (fps_sub_count < 3) {
+            fps_sub[fps_sub_count].text.assign(s);
+            fps_sub[fps_sub_count].color = c;
+            ++fps_sub_count;
+        }
+    }
+
+    void add_row(const StatRow& r) {
+        if (row_count < 4) {
+            rows[row_count++] = r;
+        }
+    }
 };
 
 /// Zero-allocation stack fingerprint of visible rounded HUD values for early dirty-checking.

@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <cwchar>
-#include <vector>
 
 namespace jfps {
 
@@ -71,31 +70,28 @@ RECT primary_work_area() {
 
 } // namespace
 
-std::vector<DisplayMonitorInfo> enumerate_display_monitors() {
+size_t enumerate_display_monitors(DisplayMonitorInfo* out, size_t max_out) {
+    if (!out || max_out == 0) return 0;
     MonitorRectItem items[MONITOR_MAX_INDEX]{};
-    const size_t count = collect_sorted_monitors(items);
+    const size_t count = std::min(collect_sorted_monitors(items), max_out);
 
-    std::vector<DisplayMonitorInfo> out;
-    out.reserve(count);
     for (size_t i = 0; i < count; ++i) {
         const auto& it = items[i];
         const int32_t w = it.monitor_rect.right - it.monitor_rect.left;
         const int32_t h = it.monitor_rect.bottom - it.monitor_rect.top;
         wchar_t buf[96];
         if (it.is_primary) {
-            std::swprintf(buf, 96, L"Display %u (%dx%d, Primary)",
-                          static_cast<unsigned>(i + 1), w, h);
+            wsprintfW(buf, L"Display %u (%dx%d, Primary)",
+                      static_cast<unsigned>(i + 1), w, h);
         } else {
-            std::swprintf(buf, 96, L"Display %u (%dx%d)",
-                          static_cast<unsigned>(i + 1), w, h);
+            wsprintfW(buf, L"Display %u (%dx%d)",
+                      static_cast<unsigned>(i + 1), w, h);
         }
-        DisplayMonitorInfo info;
-        info.index     = static_cast<int32_t>(i + 1);
-        info.work_rect = it.work_rect;
-        info.label     = buf;
-        out.push_back(std::move(info));
+        out[i].index     = static_cast<int32_t>(i + 1);
+        out[i].work_rect = it.work_rect;
+        out[i].label.assign(buf);
     }
-    return out;
+    return count;
 }
 
 RECT resolve_monitor_work_area(int32_t monitor_target, DWORD own_pid, std::optional<RECT>& last_active_work) {
@@ -135,31 +131,63 @@ RECT resolve_monitor_work_area(int32_t monitor_target, DWORD own_pid, std::optio
     return primary_work_area();
 }
 
-std::wstring utf8_to_wide(std::string_view s) {
-    if (s.empty()) return {};
-    int needed = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
-    if (needed <= 0) return {};
-    std::wstring out(static_cast<size_t>(needed), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), needed);
-    return out;
+void apply_low_impact_process_hints() {
+    HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+    if (!k32) return;
+    using FnSetProcessInfo = BOOL (WINAPI*)(HANDLE, DWORD, LPVOID, DWORD);
+    auto fn = reinterpret_cast<FnSetProcessInfo>(
+        reinterpret_cast<uintptr_t>(GetProcAddress(k32, "SetProcessInformation")));
+    if (!fn) return;
+
+    // ProcessPowerThrottling (4): EcoQoS -> schedule on Efficiency cores (E-cores).
+    struct PowerThrottlingStateLocal {
+        ULONG Version;
+        ULONG ControlMask;
+        ULONG StateMask;
+    };
+    PowerThrottlingStateLocal pt{1u, 1u, 1u};
+    fn(GetCurrentProcess(), 4u, &pt, sizeof(pt));
+
+    // ProcessMemoryPriority (0): MEMORY_PRIORITY_LOW (2) -> let games keep RAM priority.
+    struct MemoryPriorityInfoLocal {
+        ULONG MemoryPriority;
+    };
+    MemoryPriorityInfoLocal mp{2u};
+    fn(GetCurrentProcess(), 0u, &mp, sizeof(mp));
 }
 
-std::string wide_to_utf8(std::wstring_view w) {
-    if (w.empty()) return {};
-    int needed = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
-    if (needed <= 0) return {};
-    std::string out(static_cast<size_t>(needed), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), out.data(), needed, nullptr, nullptr);
-    return out;
-}
-
-std::wstring current_exe_wide() {
-    wchar_t buf[MAX_PATH * 4];
-    DWORD len = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(sizeof(buf) / sizeof(buf[0])));
-    if (len == 0 || len >= sizeof(buf) / sizeof(buf[0])) {
-        return {};
+SmallWStr<256> utf8_to_wide(std::string_view s) {
+    SmallWStr<256> out;
+    if (s.empty()) return out;
+    int len = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), 255);
+    if (len > 0) {
+        out.data()[len] = L'\0';
+        out.len = static_cast<size_t>(len);
     }
-    return std::wstring(buf, len);
+    return out;
+}
+
+SmallStr<256> wide_to_utf8(std::wstring_view w) {
+    SmallStr<256> out;
+    if (w.empty()) return out;
+    int len = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), out.data(), 255, nullptr, nullptr);
+    if (len > 0) {
+        out.data()[len] = '\0';
+        out.len = static_cast<size_t>(len);
+    }
+    return out;
+}
+
+SmallWStr<1024> current_exe_wide() {
+    SmallWStr<1024> out;
+    DWORD len = GetModuleFileNameW(nullptr, out.data(), 1023);
+    if (len == 0 || len >= 1023) {
+        out.clear();
+        return out;
+    }
+    out.data()[len] = L'\0';
+    out.len = static_cast<size_t>(len);
+    return out;
 }
 
 bool is_elevated() {
@@ -175,24 +203,24 @@ bool is_elevated() {
     return ok;
 }
 
-std::wstring current_user_sid_string() {
+SmallWStr<128> current_user_sid_string() {
+    SmallWStr<128> out;
     HANDLE token = nullptr;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
-        return {};
+        return out;
     }
     DWORD needed = 0;
     GetTokenInformation(token, TokenUser, nullptr, 0, &needed);
     if (needed == 0) {
         CloseHandle(token);
-        return {};
+        return out;
     }
-    std::vector<uint8_t> buf(needed);
-    std::wstring out;
-    if (GetTokenInformation(token, TokenUser, buf.data(), needed, &needed)) {
+    HeapBuf<uint8_t> buf;
+    if (buf.resize(needed) && GetTokenInformation(token, TokenUser, buf.data(), needed, &needed)) {
         const auto* user = reinterpret_cast<const TOKEN_USER*>(buf.data());
         LPWSTR sid_w = nullptr;
         if (user->User.Sid && ConvertSidToStringSidW(user->User.Sid, &sid_w) && sid_w) {
-            out = sid_w;
+            out.assign(sid_w);
             LocalFree(sid_w);
         }
     }
@@ -242,10 +270,14 @@ bool grant_etw_permission_to_sid(const wchar_t* sid_str) {
 }
 
 bool relaunch_enable_game_fps() {
-    std::wstring exe = current_exe_wide();
+    auto exe = current_exe_wide();
     if (exe.empty()) return false;
-    std::wstring sid = current_user_sid_string();
-    std::wstring args = sid.empty() ? L"" : (L"--grant-fps-sid " + sid);
+    auto sid = current_user_sid_string();
+    SmallWStr<160> args;
+    if (!sid.empty()) {
+        args.assign(L"--grant-fps-sid ");
+        args.append(sid.c_str(), sid.size());
+    }
     HINSTANCE res = ShellExecuteW(
         nullptr, L"runas", exe.c_str(),
         args.empty() ? nullptr : args.c_str(),

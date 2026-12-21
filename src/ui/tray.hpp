@@ -2,9 +2,9 @@
 
 #ifdef _WIN32
 #include "../config.hpp"
+#include "../small_util.hpp"
 #include <windows.h>
 #include <shellapi.h>
-#include <string>
 
 namespace jfps {
 
@@ -33,10 +33,10 @@ public:
 private:
     NOTIFYICONDATAW build_nid(const wchar_t* tip) const;
 
-    HWND         hwnd_  = nullptr;
-    HICON        hicon_ = nullptr;
-    bool         added_ = false;
-    std::wstring last_tip_;
+    HWND           hwnd_  = nullptr;
+    HICON          hicon_ = nullptr;
+    bool           added_ = false;
+    SmallWStr<128> last_tip_;
 };
 
 void show_tray_context_menu(HWND hwnd, const AppConfig& cfg, bool needs_fps_permission);

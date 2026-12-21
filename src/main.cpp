@@ -1,9 +1,9 @@
 #ifdef _WIN32
+#include "small_util.hpp"
 #include "ui/app.hpp"
 #include "win_util.hpp"
 #include <windows.h>
 #include <cwchar>
-#include <string>
 
 namespace {
 
@@ -19,18 +19,21 @@ void enable_per_monitor_dpi() {
     }
 }
 
-std::wstring parse_grant_sid_arg(const wchar_t* cmd_line) {
-    if (!cmd_line) return {};
+jfps::SmallWStr<128> parse_grant_sid_arg(const wchar_t* cmd_line) {
+    jfps::SmallWStr<128> sid;
+    if (!cmd_line) return sid;
     const wchar_t* flag = std::wcsstr(cmd_line, L"--grant-fps-sid");
-    if (!flag) return {};
+    if (!flag) return sid;
     const wchar_t* p = flag + 15;
     while (*p == L' ' || *p == L'\t' || *p == L'=') ++p;
     if (*p == L'"') ++p;
     const wchar_t* start = p;
     while (*p && *p != L' ' && *p != L'\t' && *p != L'"') ++p;
-    if (p == start) return {};
-    std::wstring sid(start, static_cast<size_t>(p - start));
-    if (sid.size() < 4 || sid[0] != L'S' || sid[1] != L'-') return {};
+    if (p == start) return sid;
+    sid.assign(start, static_cast<size_t>(p - start));
+    if (sid.size() < 4 || sid.c_str()[0] != L'S' || sid.c_str()[1] != L'-') {
+        sid.clear();
+    }
     return sid;
 }
 
@@ -38,8 +41,9 @@ std::wstring parse_grant_sid_arg(const wchar_t* cmd_line) {
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR cmd_line, int) {
     enable_per_monitor_dpi();
+    jfps::apply_low_impact_process_hints();
 
-    const std::wstring grant_sid = parse_grant_sid_arg(cmd_line);
+    const auto grant_sid = parse_grant_sid_arg(cmd_line);
     bool fps_perm_granted = false;
     if (!grant_sid.empty() && jfps::is_elevated()) {
         fps_perm_granted = jfps::grant_etw_permission_to_sid(grant_sid.c_str());

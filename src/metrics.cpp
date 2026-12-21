@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 namespace jfps {
 
@@ -36,6 +35,57 @@ Rgb fps_value_color(std::optional<uint32_t> fps) {
 uint32_t round_u32(float v) {
     if (!std::isfinite(v) || v <= 0.0f) return 0;
     return static_cast<uint32_t>(std::lround(v));
+}
+
+/// Tiny zero-CRT integer formatter avoiding libmingwex's ~20 KB printf implementation.
+template <size_t N>
+void append_u32_padded(SmallStr<N>& dst, uint32_t v, size_t min_width = 0) {
+    char digits[12];
+    size_t nd = 0;
+    do {
+        digits[nd++] = static_cast<char>('0' + (v % 10u));
+        v /= 10u;
+    } while (v > 0);
+    for (size_t pad = nd; pad < min_width; ++pad) {
+        dst.append(" ", 1);
+    }
+    while (nd > 0) {
+        dst.append(&digits[--nd], 1);
+    }
+}
+
+template <size_t N>
+void append_i32_padded(SmallStr<N>& dst, int32_t v, size_t min_width = 0) {
+    char tmp[16];
+    size_t len = 0;
+    uint32_t mag = 0;
+    bool neg = (v < 0);
+    if (neg) {
+        mag = static_cast<uint32_t>(-(static_cast<int64_t>(v)));
+    } else {
+        mag = static_cast<uint32_t>(v);
+    }
+    char digits[12];
+    size_t nd = 0;
+    do {
+        digits[nd++] = static_cast<char>('0' + (mag % 10u));
+        mag /= 10u;
+    } while (mag > 0);
+    if (neg) tmp[len++] = '-';
+    while (nd > 0) tmp[len++] = digits[--nd];
+    for (size_t pad = len; pad < min_width; ++pad) {
+        dst.append(" ", 1);
+    }
+    dst.append(tmp, len);
+}
+
+template <size_t N>
+void append_str_padded(SmallStr<N>& dst, const char* s, size_t min_width) {
+    size_t slen = std::strlen(s);
+    for (size_t pad = slen; pad < min_width; ++pad) {
+        dst.append(" ", 1);
+    }
+    dst.append(s, slen);
 }
 
 } // namespace
@@ -99,79 +149,85 @@ OverlayLayout build_overlay_layout(const AppConfig& cfg, const HudKey& key) {
     if (cfg.show_fps) {
         FpsHeader h;
         if (key.fps.has_value()) {
-            h.value = std::to_string(*key.fps);
+            append_u32_padded(h.value, *key.fps);
         } else {
-            h.value = "--";
+            h.value.assign("--");
         }
         h.value_color = fps_value_color(key.fps);
         h.tag_color   = COL_FPS;
-        out.fps       = std::move(h);
+        out.fps       = h;
     }
 
-    char buf[32];
-
     if (cfg.show_fps_1pct_low || cfg.show_frametime) {
-        out.fps_sub.reserve(3);
         if (cfg.show_fps_1pct_low) {
-            out.fps_sub.push_back({"1% ", COL_DIM});
+            out.add_fps_sub("1% ", COL_DIM);
             if (key.fps_1pct_low.has_value()) {
-                std::snprintf(buf, sizeof(buf), "%u", *key.fps_1pct_low);
-                out.fps_sub.push_back({buf, fps_value_color(key.fps_1pct_low)});
+                SmallStr<24> s;
+                append_u32_padded(s, *key.fps_1pct_low);
+                out.add_fps_sub(s.c_str(), fps_value_color(key.fps_1pct_low));
             } else {
-                out.fps_sub.push_back({"--", COL_DIM});
+                out.add_fps_sub("--", COL_DIM);
             }
         }
         if (cfg.show_frametime) {
-            const char* prefix = cfg.show_fps_1pct_low ? "  " : "";
+            SmallStr<24> s;
+            if (cfg.show_fps_1pct_low) s.append("  ");
             if (key.frame_time_tenths.has_value()) {
-                const uint32_t whole = *key.frame_time_tenths / 10u;
-                const uint32_t frac  = *key.frame_time_tenths % 10u;
-                std::snprintf(buf, sizeof(buf), "%s%u.%u ms", prefix, whole, frac);
-                out.fps_sub.push_back({buf, COL_VAL});
+                append_u32_padded(s, *key.frame_time_tenths / 10u);
+                s.append(".");
+                append_u32_padded(s, *key.frame_time_tenths % 10u);
+                s.append(" ms");
+                out.add_fps_sub(s.c_str(), COL_VAL);
             } else {
-                std::snprintf(buf, sizeof(buf), "%s-- ms", prefix);
-                out.fps_sub.push_back({buf, COL_DIM});
+                s.append("-- ms");
+                out.add_fps_sub(s.c_str(), COL_DIM);
             }
         }
     }
-
-    out.rows.reserve(4);
 
     if (cfg.show_cpu_usage || cfg.show_cpu_temp) {
         StatRow row;
         row.label = "CPU";
         row.label_color = COL_CPU;
         if (cfg.show_cpu_usage) {
-            std::snprintf(buf, sizeof(buf), "%3u%%", key.cpu_pct);
-            row.spans.push_back({buf, COL_VAL});
+            SmallStr<24> s;
+            append_u32_padded(s, key.cpu_pct, 3);
+            s.append("%");
+            row.add_span(s.c_str(), COL_VAL);
         }
         if (cfg.show_cpu_temp) {
-            const char* prefix = cfg.show_cpu_usage ? "  " : "";
+            SmallStr<24> s;
+            if (cfg.show_cpu_usage) s.append("  ");
             if (key.cpu_temp.has_value()) {
-                std::snprintf(buf, sizeof(buf), "%s%2d\xC2\xB0" "C", prefix, *key.cpu_temp);
+                append_i32_padded(s, *key.cpu_temp, 2);
+                s.append("\xC2\xB0" "C");
             } else {
-                std::snprintf(buf, sizeof(buf), "%sN/A", prefix);
+                s.append("N/A");
             }
-            row.spans.push_back({buf, temp_color(key.cpu_temp)});
+            row.add_span(s.c_str(), temp_color(key.cpu_temp));
         }
-        out.rows.push_back(std::move(row));
+        out.add_row(row);
     }
 
-    const int ram_w  = (key.ram_total >= 100) ? 3 : 2;
-    const int vram_w = (key.vram_total.has_value() && *key.vram_total >= 100) ? 3 : 2;
-    const int mem_w  = std::max(ram_w, vram_w);
+    const size_t ram_w  = (key.ram_total >= 100) ? 3u : 2u;
+    const size_t vram_w = (key.vram_total.has_value() && *key.vram_total >= 100) ? 3u : 2u;
+    const size_t mem_w  = std::max(ram_w, vram_w);
 
     if (cfg.show_sys_ram) {
         StatRow row;
         row.label = "RAM";
         row.label_color = COL_RAM;
         if (key.ram_total > 0) {
-            std::snprintf(buf, sizeof(buf), "%*u / %*u GB", mem_w, key.ram_used, mem_w, key.ram_total);
-            row.spans.push_back({buf, COL_VAL});
+            SmallStr<24> s;
+            append_u32_padded(s, key.ram_used, mem_w);
+            s.append(" / ");
+            append_u32_padded(s, key.ram_total, mem_w);
+            s.append(" GB");
+            row.add_span(s.c_str(), COL_VAL);
         } else {
-            row.spans.push_back({"N/A", COL_DIM});
+            row.add_span("N/A", COL_DIM);
         }
-        out.rows.push_back(std::move(row));
+        out.add_row(row);
     }
 
     if (cfg.show_gpu_usage || cfg.show_gpu_temp) {
@@ -180,22 +236,26 @@ OverlayLayout build_overlay_layout(const AppConfig& cfg, const HudKey& key) {
         row.label_color = COL_GPU;
         if (cfg.show_gpu_usage) {
             if (key.gpu_pct.has_value()) {
-                std::snprintf(buf, sizeof(buf), "%3u%%", *key.gpu_pct);
-                row.spans.push_back({buf, COL_VAL});
+                SmallStr<24> s;
+                append_u32_padded(s, *key.gpu_pct, 3);
+                s.append("%");
+                row.add_span(s.c_str(), COL_VAL);
             } else {
-                row.spans.push_back({"N/A", COL_DIM});
+                row.add_span("N/A", COL_DIM);
             }
         }
         if (cfg.show_gpu_temp) {
-            const char* prefix = cfg.show_gpu_usage ? "  " : "";
+            SmallStr<24> s;
+            if (cfg.show_gpu_usage) s.append("  ");
             if (key.gpu_temp.has_value()) {
-                std::snprintf(buf, sizeof(buf), "%s%2d\xC2\xB0" "C", prefix, *key.gpu_temp);
+                append_i32_padded(s, *key.gpu_temp, 2);
+                s.append("\xC2\xB0" "C");
             } else {
-                std::snprintf(buf, sizeof(buf), "%sN/A", prefix);
+                s.append("N/A");
             }
-            row.spans.push_back({buf, temp_color(key.gpu_temp)});
+            row.add_span(s.c_str(), temp_color(key.gpu_temp));
         }
-        out.rows.push_back(std::move(row));
+        out.add_row(row);
     }
 
     if (cfg.show_gpu_vram) {
@@ -203,17 +263,24 @@ OverlayLayout build_overlay_layout(const AppConfig& cfg, const HudKey& key) {
         row.label = "VRAM";
         row.label_color = COL_GPU;
         if (key.vram_total.has_value()) {
+            SmallStr<24> s;
             if (key.vram_used.has_value()) {
-                std::snprintf(buf, sizeof(buf), "%*u / %*u GB", mem_w, *key.vram_used, mem_w, *key.vram_total);
-                row.spans.push_back({buf, COL_VAL});
+                append_u32_padded(s, *key.vram_used, mem_w);
+                s.append(" / ");
+                append_u32_padded(s, *key.vram_total, mem_w);
+                s.append(" GB");
+                row.add_span(s.c_str(), COL_VAL);
             } else {
-                std::snprintf(buf, sizeof(buf), "%*s / %*u GB", mem_w, "--", mem_w, *key.vram_total);
-                row.spans.push_back({buf, COL_DIM});
+                append_str_padded(s, "--", mem_w);
+                s.append(" / ");
+                append_u32_padded(s, *key.vram_total, mem_w);
+                s.append(" GB");
+                row.add_span(s.c_str(), COL_DIM);
             }
         } else {
-            row.spans.push_back({"N/A", COL_DIM});
+            row.add_span("N/A", COL_DIM);
         }
-        out.rows.push_back(std::move(row));
+        out.add_row(row);
     }
 
     return out;

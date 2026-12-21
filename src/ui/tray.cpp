@@ -43,7 +43,7 @@ void TrayIcon::add(const wchar_t* tip) {
     NOTIFYICONDATAW nid = build_nid(tip);
     if (Shell_NotifyIconW(NIM_ADD, &nid)) {
         added_ = true;
-        last_tip_ = tip ? tip : L"";
+        last_tip_.assign(tip ? tip : L"");
     }
 }
 
@@ -52,7 +52,7 @@ void TrayIcon::update_tooltip(const wchar_t* tip) {
     if (last_tip_ == tip) return;
     NOTIFYICONDATAW nid = build_nid(tip);
     if (Shell_NotifyIconW(NIM_MODIFY, &nid)) {
-        last_tip_ = tip;
+        last_tip_.assign(tip);
     }
 }
 

@@ -62,11 +62,12 @@ auto with_wide_text(std::string_view text, Fn&& fn) {
         return fn(stack_buf, len);
     }
     int needed = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-    std::wstring heap(static_cast<size_t>(std::max(0, needed)), L'\0');
-    if (needed > 0) {
+    HeapBuf<wchar_t> heap;
+    if (needed > 0 && heap.resize(static_cast<size_t>(needed))) {
         MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), heap.data(), needed);
+        return fn(heap.data(), needed);
     }
-    return fn(heap.c_str(), static_cast<int>(heap.size()));
+    return fn(L"", 0);
 }
 
 inline uint32_t blend_over(uint32_t dst, Rgb col, uint32_t src_a) {
@@ -339,7 +340,7 @@ void OverlayWindow::DibSurface::destroy() {
     height = 0;
 }
 
-std::unique_ptr<OverlayWindow> OverlayWindow::create(HINSTANCE hinstance, HWND owner_hwnd, const AppConfig& cfg) {
+HeapBox<OverlayWindow> OverlayWindow::create(HINSTANCE hinstance, HWND owner_hwnd, const AppConfig& cfg) {
     WNDCLASSEXW wc{};
     wc.cbSize        = sizeof(wc);
     wc.lpfnWndProc   = overlay_wnd_proc;
@@ -359,7 +360,11 @@ std::unique_ptr<OverlayWindow> OverlayWindow::create(HINSTANCE hinstance, HWND o
     g_overlay_owner  = owner_hwnd;
     g_overlay_locked = cfg.overlay_locked;
 
-    auto win = std::unique_ptr<OverlayWindow>(new OverlayWindow());
+    auto win = HeapBox<OverlayWindow>::make();
+    if (!win) {
+        DestroyWindow(hwnd);
+        return nullptr;
+    }
     win->hwnd_    = hwnd;
     win->own_pid_ = GetCurrentProcessId();
     win->cur_x_   = cfg.overlay_x;
@@ -386,7 +391,7 @@ void OverlayWindow::release_surfaces() {
     }
     out_dib_.destroy();
     mask_dib_.destroy();
-    std::vector<uint32_t>().swap(backdrop_cache_);
+    backdrop_cache_.reset();
     backdrop_key_.reset();
     last_key_.reset();
 }
@@ -521,12 +526,12 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
 
     // 1. Hero 2x FPS header (baseline-aligned between 2x Consolas number and Segoe UI "FPS")
     if (hud.fps.has_value()) {
-        const SIZE num_sz = measure_text(mem_dc_, font_fps_, hud.fps->value);
+        const SIZE num_sz = measure_text(mem_dc_, font_fps_, hud.fps->value.view());
         const SIZE tag_sz = measure_text(mem_dc_, font_label_, "FPS");
         const int32_t tag_gap = (sc.label_gap * 3) / 5;
         const int32_t tag_y   = y + (ascent_fps_ - ascent_label_);
 
-        push_run({hud.fps->value, sc.pad_x, y, num_sz.cx, num_sz.cy, hud.fps->value_color, FontKind::FpsLarge});
+        push_run({hud.fps->value.view(), sc.pad_x, y, num_sz.cx, num_sz.cy, hud.fps->value_color, FontKind::FpsLarge});
         push_run({"FPS", sc.pad_x + num_sz.cx + tag_gap, tag_y, tag_sz.cx, tag_sz.cy, hud.fps->tag_color, FontKind::LabelSans});
 
         max_right  = std::max<int32_t>(max_right, sc.pad_x + num_sz.cx + tag_gap + tag_sz.cx);
@@ -535,16 +540,17 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
     }
 
     // 1b. Secondary FPS telemetry sub-row (1% Low FPS and/or Frame Time ms)
-    if (!hud.fps_sub.empty()) {
+    if (hud.fps_sub_count > 0) {
         const char* sub_tpl = (cfg.show_fps_1pct_low && cfg.show_frametime)
             ? "1% 888  88.8 ms"
             : (cfg.show_fps_1pct_low ? "1% 888" : "88.8 ms");
         max_right = std::max<int32_t>(max_right, sc.pad_x + measure_text(mem_dc_, font_mono_, sub_tpl).cx);
 
         int32_t cx = sc.pad_x;
-        for (const auto& span : hud.fps_sub) {
-            const SIZE s_sz = measure_text(mem_dc_, font_mono_, span.text);
-            push_run({span.text, cx, y, s_sz.cx, s_sz.cy, span.color, FontKind::ValueMono});
+        for (size_t i = 0; i < hud.fps_sub_count; ++i) {
+            const auto& span = hud.fps_sub[i];
+            const SIZE s_sz = measure_text(mem_dc_, font_mono_, span.text.view());
+            push_run({span.text.view(), cx, y, s_sz.cx, s_sz.cy, span.color, FontKind::ValueMono});
             max_bottom = std::max<int32_t>(max_bottom, y + s_sz.cy);
             cx += s_sz.cx;
         }
@@ -552,13 +558,13 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
         y += sc.line_h - (sc.line_h - sc.font_px) / 2;
     }
 
-    if ((hud.fps.has_value() || !hud.fps_sub.empty()) && !hud.rows.empty()) {
+    if ((hud.fps.has_value() || hud.fps_sub_count > 0) && hud.row_count > 0) {
         divider_y = y + sc.divider_gap / 2;
         y += sc.divider_gap;
     }
 
     // 2. Tidy column-aligned hardware rows (baseline-aligned Segoe UI labels & Consolas values)
-    if (!hud.rows.empty()) {
+    if (hud.row_count > 0) {
         const int32_t lbl_col_w   = measure_text(mem_dc_, font_label_, "VRAM").cx;
         const int32_t val_start_x = sc.pad_x + lbl_col_w + sc.label_gap;
         const int32_t row_ascent  = std::max(ascent_label_, ascent_mono_);
@@ -574,7 +580,8 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
             max_right = std::max(max_right, val_start_x + min_val_w);
         }
 
-        for (const auto& row : hud.rows) {
+        for (size_t r = 0; r < hud.row_count; ++r) {
+            const auto& row = hud.rows[r];
             const SIZE lbl_sz = measure_text(mem_dc_, font_label_, row.label);
             const int32_t lbl_y = y + lbl_off_y;
             push_run({row.label, sc.pad_x, lbl_y, lbl_sz.cx, lbl_sz.cy, row.label_color, FontKind::LabelSans});
@@ -582,9 +589,10 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
 
             int32_t cx = val_start_x;
             const int32_t val_y = y + val_off_y;
-            for (const auto& span : row.spans) {
-                const SIZE s_sz = measure_text(mem_dc_, font_mono_, span.text);
-                push_run({span.text, cx, val_y, s_sz.cx, s_sz.cy, span.color, FontKind::ValueMono});
+            for (size_t s = 0; s < row.span_count; ++s) {
+                const auto& span = row.spans[s];
+                const SIZE s_sz = measure_text(mem_dc_, font_mono_, span.text.view());
+                push_run({span.text.view(), cx, val_y, s_sz.cx, s_sz.cy, span.color, FontKind::ValueMono});
                 max_bottom = std::max<int32_t>(max_bottom, val_y + s_sz.cy);
                 cx += s_sz.cx;
             }
@@ -601,7 +609,7 @@ void OverlayWindow::update(const AppConfig& cfg, const MetricsSnapshot& snapshot
     if (ensure_surfaces(w, h)) {
         const BackdropKey bd_key{w, h, cfg.bg_opacity_pct, cfg.overlay_locked, cfg.zoom_pct, divider_y};
         if (!backdrop_key_.has_value() || *backdrop_key_ != bd_key) {
-            backdrop_cache_.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
+            if (!backdrop_cache_.resize(static_cast<size_t>(w) * static_cast<size_t>(h))) return;
             fill_rounded_backdrop(backdrop_cache_.data(), w, h, sc, cfg.bg_opacity_pct, cfg.overlay_locked, divider_y);
             backdrop_key_ = bd_key;
         }

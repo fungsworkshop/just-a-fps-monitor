@@ -1,27 +1,30 @@
 #pragma once
 
 #ifdef _WIN32
+#include "small_util.hpp"
 #include <windows.h>
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <string_view>
-#include <vector>
 
 namespace jfps {
 
-std::wstring utf8_to_wide(std::string_view s);
-std::string  wide_to_utf8(std::wstring_view w);
-std::wstring current_exe_wide();
+SmallWStr<256>  utf8_to_wide(std::string_view s);
+SmallStr<256>   wide_to_utf8(std::wstring_view w);
+SmallWStr<1024> current_exe_wide();
 
 struct DisplayMonitorInfo {
-    int32_t      index = 1; // 1-based (1 = Primary)
-    RECT         work_rect{};
-    std::wstring label;
+    int32_t       index = 1; // 1-based (1 = Primary)
+    RECT          work_rect{};
+    SmallWStr<96> label;
 };
 
-std::vector<DisplayMonitorInfo> enumerate_display_monitors();
+size_t enumerate_display_monitors(DisplayMonitorInfo* out, size_t max_out);
 RECT resolve_monitor_work_area(int32_t monitor_target, DWORD own_pid, std::optional<RECT>& last_active_work);
+
+/// Opt the process into Windows Efficiency Mode (EcoQoS -> E-cores) and low memory priority
+/// so games keep P-cores and physical RAM priority.
+void apply_low_impact_process_hints();
 
 class DynLib {
 public:
@@ -66,7 +69,7 @@ private:
 };
 
 bool is_elevated();
-std::wstring current_user_sid_string();
+SmallWStr<128> current_user_sid_string();
 bool grant_etw_permission_to_sid(const wchar_t* sid_str);
 bool relaunch_enable_game_fps();
 

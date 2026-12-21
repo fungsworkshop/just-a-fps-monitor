@@ -1,8 +1,8 @@
 #pragma once
 
+#include "small_util.hpp"
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <string_view>
 
 namespace jfps {
@@ -48,7 +48,7 @@ constexpr int32_t MONITOR_PRIMARY     = 0;
 constexpr int32_t MONITOR_MAX_INDEX   = 16;
 
 /// Format zoom percentage as an editable 0.1x string (e.g. 100 -> "1.0", 150 -> "1.5").
-std::string format_zoom_value(uint32_t zoom_pct);
+SmallStr<16> format_zoom_value(uint32_t zoom_pct);
 
 /// Parse user-entered zoom text (e.g. "1.5", "1.5x", "2") into a snapped 100..=400 percentage.
 std::optional<uint32_t> parse_zoom_input(std::string_view raw);

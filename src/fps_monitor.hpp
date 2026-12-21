@@ -1,11 +1,11 @@
 #pragma once
 
 #include "metrics.hpp"
+#include "small_util.hpp"
 
 #include <cstdint>
 #include <optional>
 #include <utility>
-#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -38,9 +38,9 @@ public:
     std::optional<float> compute(uint64_t now_ns) { return compute_stats(now_ns, false).fps; }
 
 private:
-    std::vector<uint64_t> ring_;
-    size_t                head_  = 0;
-    size_t                count_ = 0;
+    HeapBuf<uint64_t> ring_;
+    size_t            head_  = 0;
+    size_t            count_ = 0;
 };
 
 #ifdef _WIN32

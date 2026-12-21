@@ -2,13 +2,13 @@
 
 #ifdef _WIN32
 #include "hwinfo_shm.hpp"
+#include "pdh_dyn.hpp"
+#include "win_util.hpp"
 #include <windows.h>
 #include <oleauto.h>
-#include <pdh.h>
-#include <pdhmsg.h>
 #include <wbemidl.h>
 #include <algorithm>
-#include <vector>
+#include <utility>
 
 namespace jfps {
 namespace {
@@ -28,36 +28,46 @@ inline uint64_t filetime_to_u64(FILETIME ft) {
 
 class PdhThermalQuery {
 public:
-    static std::unique_ptr<PdhThermalQuery> try_open() {
+    PdhThermalQuery() = default;
+
+    static HeapBox<PdhThermalQuery> try_open() {
+        PdhApi api;
+        if (!api.load()) return nullptr;
+
         PDH_HQUERY query = nullptr;
-        if (PdhOpenQueryW(nullptr, 0, &query) != ERROR_SUCCESS) return nullptr;
+        if (api.open_query(nullptr, 0, &query) != ERROR_SUCCESS) return nullptr;
         PDH_HCOUNTER counter = nullptr;
-        if (PdhAddEnglishCounterW(query, L"\\Thermal Zone Information(*)\\Temperature", 0, &counter) != ERROR_SUCCESS) {
-            PdhCloseQuery(query);
+        if (api.add_english(query, L"\\Thermal Zone Information(*)\\Temperature", 0, &counter) != ERROR_SUCCESS) {
+            api.close_query(query);
             return nullptr;
         }
-        PdhCollectQueryData(query);
-        auto ptr = std::unique_ptr<PdhThermalQuery>(new PdhThermalQuery());
-        ptr->query_ = query;
+        api.collect(query);
+        auto ptr = HeapBox<PdhThermalQuery>::make();
+        if (!ptr) {
+            api.close_query(query);
+            return nullptr;
+        }
+        ptr->api_     = std::move(api);
+        ptr->query_   = query;
         ptr->counter_ = counter;
         ptr->buf_.resize(2048);
         return ptr;
     }
 
     ~PdhThermalQuery() {
-        if (query_) PdhCloseQuery(query_);
+        if (query_ && api_.close_query) api_.close_query(query_);
     }
 
     std::optional<float> read_celsius() {
-        if (PdhCollectQueryData(query_) != ERROR_SUCCESS) return std::nullopt;
+        if (api_.collect(query_) != ERROR_SUCCESS) return std::nullopt;
         DWORD buf_size = static_cast<DWORD>(buf_.size());
         DWORD count = 0;
-        PDH_STATUS st = PdhGetFormattedCounterArrayW(
+        PDH_STATUS st = api_.get_fmt_array(
             counter_, PDH_FMT_DOUBLE, &buf_size, &count,
             reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buf_.data()));
         if (st == static_cast<PDH_STATUS>(PDH_MORE_DATA)) {
-            buf_.resize(buf_size);
-            st = PdhGetFormattedCounterArrayW(
+            if (!buf_.resize(buf_size)) return std::nullopt;
+            st = api_.get_fmt_array(
                 counter_, PDH_FMT_DOUBLE, &buf_size, &count,
                 reinterpret_cast<PPDH_FMT_COUNTERVALUE_ITEM_W>(buf_.data()));
         }
@@ -76,16 +86,57 @@ public:
     }
 
 private:
-    PdhThermalQuery() = default;
-    PDH_HQUERY query_ = nullptr;
-    PDH_HCOUNTER counter_ = nullptr;
-    std::vector<uint8_t> buf_;
+    PdhApi           api_;
+    PDH_HQUERY       query_   = nullptr;
+    PDH_HCOUNTER     counter_ = nullptr;
+    HeapBuf<uint8_t> buf_;
+};
+
+/// Dynamically loaded ole32.dll + oleaut32.dll so COM/WMI DLLs are never pulled in
+/// unless WMI temperature fallback is actively needed.
+struct ComApi {
+    using FnCoInitEx         = HRESULT (WINAPI*)(LPVOID, DWORD);
+    using FnCoUninit         = void    (WINAPI*)();
+    using FnCoCreateInst     = HRESULT (WINAPI*)(REFCLSID, LPUNKNOWN, DWORD, REFIID, LPVOID*);
+    using FnCoSetProxy       = HRESULT (WINAPI*)(IUnknown*, DWORD, DWORD, OLECHAR*, DWORD, DWORD, RPC_AUTH_IDENTITY_HANDLE, DWORD);
+    using FnSysAllocString   = BSTR    (WINAPI*)(const OLECHAR*);
+    using FnSysFreeString    = void    (WINAPI*)(BSTR);
+    using FnVariantInit      = void    (WINAPI*)(VARIANTARG*);
+    using FnVariantClear     = HRESULT (WINAPI*)(VARIANTARG*);
+
+    DynLib           ole32;
+    DynLib           oleaut32;
+    FnCoInitEx       co_init_ex        = nullptr;
+    FnCoUninit       co_uninit         = nullptr;
+    FnCoCreateInst   co_create_inst    = nullptr;
+    FnCoSetProxy     co_set_proxy      = nullptr;
+    FnSysAllocString sys_alloc_string  = nullptr;
+    FnSysFreeString  sys_free_string   = nullptr;
+    FnVariantInit    variant_init      = nullptr;
+    FnVariantClear   variant_clear     = nullptr;
+
+    bool load() {
+        ole32    = DynLib::load(L"ole32.dll");
+        oleaut32 = DynLib::load(L"oleaut32.dll");
+        if (!ole32.valid() || !oleaut32.valid()) return false;
+        co_init_ex       = ole32.symbol<FnCoInitEx>("CoInitializeEx");
+        co_uninit        = ole32.symbol<FnCoUninit>("CoUninitialize");
+        co_create_inst   = ole32.symbol<FnCoCreateInst>("CoCreateInstance");
+        co_set_proxy     = ole32.symbol<FnCoSetProxy>("CoSetProxyBlanket");
+        sys_alloc_string = oleaut32.symbol<FnSysAllocString>("SysAllocString");
+        sys_free_string  = oleaut32.symbol<FnSysFreeString>("SysFreeString");
+        variant_init     = oleaut32.symbol<FnVariantInit>("VariantInit");
+        variant_clear    = oleaut32.symbol<FnVariantClear>("VariantClear");
+        return co_init_ex && co_uninit && co_create_inst && co_set_proxy &&
+               sys_alloc_string && sys_free_string && variant_init && variant_clear;
+    }
 };
 
 struct BstrGuard {
+    const ComApi& api;
     BSTR ptr = nullptr;
-    explicit BstrGuard(const wchar_t* s) : ptr(SysAllocString(s)) {}
-    ~BstrGuard() { if (ptr) SysFreeString(ptr); }
+    BstrGuard(const ComApi& a, const wchar_t* s) : api(a), ptr(a.sys_alloc_string(s)) {}
+    ~BstrGuard() { if (ptr) api.sys_free_string(ptr); }
     BstrGuard(const BstrGuard&) = delete;
     BstrGuard& operator=(const BstrGuard&) = delete;
 };
@@ -94,14 +145,19 @@ class WmiTempClient {
 public:
     enum class Source { HardwareMonitor, AcpiThermalZone };
 
-    static std::unique_ptr<WmiTempClient> connect() {
-        HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    WmiTempClient() = default;
+
+    static HeapBox<WmiTempClient> connect() {
+        ComApi api;
+        if (!api.load()) return nullptr;
+
+        HRESULT hr = api.co_init_ex(nullptr, COINIT_MULTITHREADED);
         bool com_init = SUCCEEDED(hr);
 
         IWbemLocator* locator = nullptr;
-        if (FAILED(CoCreateInstance(kClsidWbemLocator, nullptr, CLSCTX_INPROC_SERVER,
-                                    kIidIWbemLocator, reinterpret_cast<void**>(&locator))) || !locator) {
-            if (com_init) CoUninitialize();
+        if (FAILED(api.co_create_inst(kClsidWbemLocator, nullptr, CLSCTX_INPROC_SERVER,
+                                      kIidIWbemLocator, reinterpret_cast<void**>(&locator))) || !locator) {
+            if (com_init) api.co_uninit();
             return nullptr;
         }
 
@@ -115,11 +171,11 @@ public:
         IWbemServices* services = nullptr;
         Source chosen = Source::AcpiThermalZone;
         for (const auto& c : candidates) {
-            BstrGuard bns(c.ns);
+            BstrGuard bns(api, c.ns);
             IWbemServices* svc = nullptr;
             if (SUCCEEDED(locator->ConnectServer(bns.ptr, nullptr, nullptr, nullptr, 0, nullptr, nullptr, &svc)) && svc) {
-                CoSetProxyBlanket(svc, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
-                                  RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE);
+                api.co_set_proxy(svc, RPC_C_AUTHN_WINNT, RPC_C_AUTHZ_NONE, nullptr,
+                                 RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE, nullptr, EOAC_NONE);
                 services = svc;
                 chosen = c.src;
                 break;
@@ -128,10 +184,16 @@ public:
         locator->Release();
 
         if (!services) {
-            if (com_init) CoUninitialize();
+            if (com_init) api.co_uninit();
             return nullptr;
         }
-        auto ptr = std::unique_ptr<WmiTempClient>(new WmiTempClient());
+        auto ptr = HeapBox<WmiTempClient>::make();
+        if (!ptr) {
+            services->Release();
+            if (com_init) api.co_uninit();
+            return nullptr;
+        }
+        ptr->api_      = std::move(api);
         ptr->com_init_ = com_init;
         ptr->services_ = services;
         ptr->source_   = chosen;
@@ -140,7 +202,7 @@ public:
 
     ~WmiTempClient() {
         if (services_) services_->Release();
-        if (com_init_) CoUninitialize();
+        if (com_init_ && api_.co_uninit) api_.co_uninit();
     }
 
     std::optional<float> read_celsius() const {
@@ -149,8 +211,8 @@ public:
             : L"SELECT CurrentTemperature FROM MSAcpi_ThermalZoneTemperature";
         const wchar_t* prop = (source_ == Source::HardwareMonitor) ? L"Value" : L"CurrentTemperature";
 
-        BstrGuard lang(L"WQL");
-        BstrGuard query(wql);
+        BstrGuard lang(api_, L"WQL");
+        BstrGuard query(api_, wql);
         IEnumWbemClassObject* enumerator = nullptr;
         if (FAILED(services_->ExecQuery(lang.ptr, query.ptr,
                                         WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY,
@@ -166,13 +228,13 @@ public:
                 break;
             }
             VARIANT var;
-            VariantInit(&var);
+            api_.variant_init(&var);
             if (SUCCEEDED(obj->Get(prop, 0, &var, nullptr, nullptr))) {
                 std::optional<double> raw;
-                if (var.vt == VT_R4)      raw = static_cast<double>(var.fltVal);
-                else if (var.vt == VT_R8) raw = var.dblVal;
+                if (var.vt == VT_R4)       raw = static_cast<double>(var.fltVal);
+                else if (var.vt == VT_R8)  raw = var.dblVal;
                 else if (var.vt == VT_UI4) raw = static_cast<double>(var.ulVal);
-                else if (var.vt == VT_I4) raw = static_cast<double>(var.lVal);
+                else if (var.vt == VT_I4)  raw = static_cast<double>(var.lVal);
 
                 if (raw.has_value()) {
                     float c = (source_ == Source::HardwareMonitor)
@@ -183,7 +245,7 @@ public:
                     }
                 }
             }
-            VariantClear(&var);
+            api_.variant_clear(&var);
             obj->Release();
         }
         enumerator->Release();
@@ -191,7 +253,7 @@ public:
     }
 
 private:
-    WmiTempClient() = default;
+    ComApi         api_;
     bool           com_init_ = false;
     IWbemServices* services_ = nullptr;
     Source         source_   = Source::AcpiThermalZone;
@@ -208,15 +270,15 @@ struct SysMonitor::Impl {
     uint64_t prev_user   = 0;
     bool     has_cpu_prev = false;
 
-    std::unique_ptr<PdhThermalQuery> pdh_thermal;
-    bool                             pdh_attempted = false;
-    uint8_t                          pdh_empty_streak = 0;
-    std::unique_ptr<WmiTempClient>   wmi;
-    bool                             wmi_attempted = false;
-    std::optional<float>             last_cpu_temp;
-    std::optional<float>             last_hwinfo_gpu_temp;
-    uint64_t                         last_temp_poll_ms   = 0;
-    uint64_t                         hwinfo_retry_at_ms  = 0;
+    HeapBox<PdhThermalQuery> pdh_thermal;
+    bool                     pdh_attempted = false;
+    uint8_t                  pdh_empty_streak = 0;
+    HeapBox<WmiTempClient>   wmi;
+    bool                     wmi_attempted = false;
+    std::optional<float>     last_cpu_temp;
+    std::optional<float>     last_hwinfo_gpu_temp;
+    uint64_t                 last_temp_poll_ms   = 0;
+    uint64_t                 hwinfo_retry_at_ms  = 0;
 
     float sample_cpu() {
         FILETIME idle{}, kernel{}, user{};
@@ -254,14 +316,15 @@ struct SysMonitor::Impl {
     }
 };
 
-SysMonitor::SysMonitor() : impl_(std::make_unique<Impl>()) {
-    impl_->sample_cpu();
+SysMonitor::SysMonitor() : impl_(HeapBox<Impl>::make()) {
+    if (impl_) impl_->sample_cpu();
 }
 
 SysMonitor::~SysMonitor() = default;
 
 SysSample SysMonitor::sample(bool need_cpu_temp, bool need_hwinfo_gpu_temp) {
     SysSample out;
+    if (!impl_) return out;
     out.cpu_usage_pct = impl_->sample_cpu();
     auto [ram_used, ram_total] = impl_->sample_ram();
     out.ram_used_gb  = ram_used;
@@ -319,7 +382,7 @@ SysSample SysMonitor::sample(bool need_cpu_temp, bool need_hwinfo_gpu_temp) {
             if (impl_->wmi) {
                 t = impl_->wmi->read_celsius();
                 if (t.has_value() && impl_->pdh_thermal && impl_->pdh_empty_streak >= 3) {
-                    // PDH thermal zone never produced valid data; free its handle and buffer.
+                    // PDH thermal zone never produced valid data; free its handle, buffer, and pdh.dll ref.
                     impl_->pdh_thermal.reset();
                 }
             }
